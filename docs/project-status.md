@@ -29,10 +29,12 @@ Phase 0 依据系统只读检查、公开文档和镜像索引。Phase 1 依据�
 
 Tailscale Serve 通过 Unix socket 转发 HTTPS。客户端通过 TLS 1.3 证书信任及主机名验证。首页 `200`、匿名 `401`、只读列目录 `207`、Range `206` 且样本字节匹配、上传 `403` 且未创建文件。
 
-LAN 客户端直连、非授权网络外部测试、吞吐、移动端和 Infuse 仍待验。长期按 [Phase 0 的分视图 DNS 方案](phase-0.md#域名与-https-候选) 验证 LAN 和 tailnet 共用的自定义域名。真实盘只读接入需先完成磁盘身份调查，写入验收需用户确认独立测试目录。
+LAN 客户端直连、非授权网络外部测试、吞吐、移动端和 Infuse 仍待验。长期按 [Phase 0 的分视图 DNS 方案](phase-0.md#域名与-https-候选) 验证 LAN 和 tailnet 共用的自定义域名。
 
 ## Phase 1 本地硬盘保护
 
 已在部署主机验证 `deploy/compose.localdisk.yaml` 与离线配置组合。宿主机检查拒绝普通目录和错 UUID。隔离 OpenList 实例中，以含有合成文件的普通目录模拟缺盘后，`/LocalDisk` 的列表 API 拒绝访问，`/Sample` 列表仍返回 `200`。合成只读文件系统启用 `nosymfollow` 后，容器能读普通文件，无法跟随指向盘外的符号链接。
 
-应检查挂载目录中的符号链接。启用 `nosymfollow` 并确认 Docker bind 保留该标志后，才可接入 OpenList。真实盘当前仅在宿主机只读挂载，尚未注册 `/LocalDisk`。写入、拔盘、重挂和开机启动仍待验证。
+外接磁盘只读验收通过。Docker bind 保留 `ro` 和 `nosymfollow`。经私有 HTTPS 入口验证，匿名 WebDAV 请求返回 `401`，只读账号列目录返回 `207`，两次 Range 均返回 `206` 和预期字节数。
+
+真实盘写入、拔盘、重挂、开机启动及 Infuse 播放仍待验证。写入验收需用户确认独立测试目录。
