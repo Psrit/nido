@@ -50,3 +50,26 @@ compose ps -a
 - 只读账号无法上传文件。服务重启后账号与样本挂载仍可使用。
 
 使用启动时的同一组 Compose 文件执行 `stop` 可以暂停实例，执行 `up -d --wait` 恢复。保留命名卷可在容器重建后继续使用现有配置。项目的实际验证结果见 [项目状态](project-status.md)。
+
+## 从 Windows 验证私有访问
+
+通过已有 SSH 登录建立临时本地端口转发。PowerShell 示例假定 `storage-node` 已指向部署主机的 LAN 地址，且已验证主机密钥。先读取当前容器地址，重建容器后需重新读取。
+
+```powershell
+$sshOptions = @('-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+    '-o', 'UpdateHostKeys=no', '-o', 'ExitOnForwardFailure=yes')
+$containerIp = ssh @sshOptions storage-node 'docker inspect nido-lab-openlist-1 --format "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}"'
+if ($LASTEXITCODE -ne 0 -or -not $containerIp) { throw 'Cannot resolve the OpenList lab container address' }
+$forward = "127.0.0.1:15244:$($containerIp.Trim()):5244"
+ssh @sshOptions -N -L $forward storage-node
+```
+
+在另一个窗口连接 `http://127.0.0.1:15244/dav/`，使用隔离实例的媒体账号执行上面的读取检查。按 Ctrl+C 关闭隧道后，本机端口应不可访问。
+
+要走 tailnet，先关闭 LAN 隧道。将 `HostName` 设为同一台部署主机的 Tailscale IPv4，将 `HostKeyAlias` 设为已验证的 LAN 主机密钥在 `known_hosts` 中的名称，继续使用严格主机密钥校验。
+
+```powershell
+ssh @sshOptions -N -L $forward -o "HostName=$nodeTailnetIp" -o "HostKeyAlias=$verifiedHostKeyName" storage-node
+```
+
+`$nodeTailnetIp` 可从可信的 `tailscale status` 获取，`$verifiedHostKeyName` 使用已知的同一台部署主机的密钥名称。使用相同的本机 URL 复测。SSH 仅在 Windows 的回环地址监听，部署主机侧保留隔离 Compose 配置。这一步验证各网络路径上的 WebDAV，稳定 HTTPS 入口需另行验证。
