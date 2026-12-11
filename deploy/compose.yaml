@@ -1,0 +1,35 @@
+name: nido-lab
+
+x-openlist-image: &openlist-image docker.io/openlistteam/openlist:v4.2.10@sha256:a014c4d7c9ea4960a57eb22d0541c1753d141016846e8e0f67f3547d573d4547
+
+services:
+  init-state:
+    image: *openlist-image
+    user: "0:0"
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    entrypoint: [chown, "1001:1001", /opt/openlist/data]
+    volumes:
+      - openlist-state:/opt/openlist/data
+
+  openlist:
+    image: *openlist-image
+    depends_on:
+      init-state:
+        condition: service_completed_successfully
+    volumes:
+      - openlist-state:/opt/openlist/data
+      - type: bind
+        source: ./sample
+        target: /mnt/nido-sample
+        read_only: true
+        bind:
+          create_host_path: false
+
+networks:
+  default:
+    internal: true
+
+volumes:
+  openlist-state:

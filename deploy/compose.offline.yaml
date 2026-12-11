@@ -1,0 +1,7 @@
+x-local-image: &local-image
+  image: nido-local/openlist:v4.2.10-arm64-1781f1255a78
+  pull_policy: never
+
+services:
+  init-state: *local-image
+  openlist: *local-image

@@ -1,0 +1,25 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+nido.toml
+*.pem
+*.key
+
+# Service data and diagnostics
+/state/
+/backups/
+/deploy/sample/
+*.db
+*.db-*
+*.sqlite*
+*.log
+
+# Python tooling
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+/build/
+/dist/
