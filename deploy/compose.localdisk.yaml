@@ -1,0 +1,22 @@
+services:
+  openlist:
+    entrypoint: [/bin/sh, /opt/nido/openlist-localdisk.sh]
+    command: [/entrypoint.sh]
+    environment:
+      NIDO_LOCALDISK_IDENTITY: ${NIDO_LOCALDISK_IDENTITY:?verify the mounted disk before starting}
+    tmpfs:
+      - /run/nido-localdisk:uid=1001,gid=1001,mode=0755
+    volumes:
+      - type: bind
+        source: ./openlist-localdisk.sh
+        target: /opt/nido/openlist-localdisk.sh
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${NIDO_LOCALDISK_MOUNT:?set the verified mount point}
+        target: /mnt/nido-localdisk
+        read_only: true
+        bind:
+          create_host_path: false
+          propagation: rprivate

@@ -8,7 +8,7 @@
 | 已验证 | ARM64 Linux 与 SSH | 已验证使用可信主机密钥进行 SSH 连接。 |
 | 已验证 | Docker | 已在 ARM64 Linux 上验证 Docker Engine 和 Compose v2。 |
 | 部分验证 | 局域网和 Tailscale | 局域网和虚拟专网的访问测试见下文。连接路径与吞吐量随网络环境变化。 |
-| 部分验证 | 外接磁盘 | 尚未接入测试盘。设备识别、挂载、热插拔和供电状态待验证。 |
+| 部分验证 | 外接磁盘 | 在 Linux 上验证 USB 外接 NTFS 分区的设备身份与首次只读挂载，服务用户可访问挂载根目录。供电和链路速率需按设备确认。 |
 | 已验证 | 隔离部署 | 已验证 OpenList v4.2.10 的 ARM64 离线镜像导入、摘要校验与 Compose 配置。服务使用非特权用户，未发布宿主机端口。 |
 | 已验证 | 合成文件与 WebDAV | 使用 Python HTTP 客户端和合成样本验收。首页 `200`，管理员可登录，访客文件列表 `401`，匿名 WebDAV 被拒绝。只读媒体账号 `PROPFIND` 为 `207`，Range 为 `206`，`Content-Range` 和 1024 字节均匹配。只读账号上传为 `403`，无新增文件。 |
 | 已验证 | 应用状态持久化 | `docker compose restart openlist` 后复测通过。强制重建 OpenList 容器后确认容器 ID 变化，管理员、媒体账号、`/Sample` 挂载和上述 WebDAV 检查再次通过。主机重启和开机启动待验。 |
@@ -30,3 +30,9 @@ Phase 0 依据系统只读检查、公开文档和镜像索引。Phase 1 依据�
 Tailscale Serve 通过 Unix socket 转发 HTTPS。客户端通过 TLS 1.3 证书信任及主机名验证。首页 `200`、匿名 `401`、只读列目录 `207`、Range `206` 且样本字节匹配、上传 `403` 且未创建文件。
 
 LAN 客户端直连、非授权网络外部测试、吞吐、移动端和 Infuse 仍待验。长期按 [Phase 0 的分视图 DNS 方案](phase-0.md#域名与-https-候选) 验证 LAN 和 tailnet 共用的自定义域名。真实盘只读接入需先完成磁盘身份调查，写入验收需用户确认独立测试目录。
+
+## Phase 1 本地硬盘保护
+
+已在部署主机验证 `deploy/compose.localdisk.yaml` 与离线配置组合。宿主机检查拒绝普通目录和错 UUID。隔离 OpenList 实例中，以含有合成文件的普通目录模拟缺盘后，`/LocalDisk` 的列表 API 拒绝访问，`/Sample` 列表仍返回 `200`。合成只读文件系统启用 `nosymfollow` 后，容器能读普通文件，无法跟随指向盘外的符号链接。
+
+应检查挂载目录中的符号链接。启用 `nosymfollow` 并确认 Docker bind 保留该标志后，才可接入 OpenList。真实盘当前仅在宿主机只读挂载，尚未注册 `/LocalDisk`。写入、拔盘、重挂和开机启动仍待验证。

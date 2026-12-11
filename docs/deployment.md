@@ -99,3 +99,27 @@ tailscale serve status
 ```
 
 从已授权的 Tailscale 客户端打开 Serve 输出的 `https://…ts.net/`，WebDAV 路径为 `/dav/`。客户端须通过系统信任验证 HTTPS，并复测匿名访问、只读权限和 Range。关闭本次入口时，在确认 443 根路径为本次配置后执行 `sudo tailscale serve --https=443 off`，再用相同的 Compose 文件执行 `stop serve-proxy`。 [Tailscale Serve CLI](https://tailscale.com/docs/reference/tailscale-cli/serve) · [Caddy Unix socket 地址](https://caddyserver.com/docs/conventions#network-addresses)
+
+## 只读接入本地硬盘
+
+先用文件系统 UUID 在部署主机上只读挂载硬盘。使用 NTFS-3G 时首次挂载加 `ro,norecover`。确认挂载点是目标磁盘后，为挂载点启用内核的 `nosymfollow`，避免 OpenList 沿硬盘中的符号链接读取盘外路径。
+
+```sh
+sudo mount -i -o remount,bind,ro,nosymfollow,nodev,nosuid,noexec /mnt/nido/disk
+findmnt --mountpoint /mnt/nido/disk -no SOURCE,FSTYPE,OPTIONS
+```
+
+在启动 OpenList 前，用现场的 UUID 替换下面的占位值，再核对精确挂载点和设备。该脚本只返回给 Compose 用的挂载标识。它拒绝普通目录、错误 UUID、内嵌挂载和缺少只读或 `nosymfollow` 的挂载。主机特定的 UUID 和实际配置值留在部署环境。
+
+```sh
+export NIDO_LOCALDISK_MOUNT=/mnt/nido/disk
+if NIDO_LOCALDISK_IDENTITY=$(sh deploy/localdisk-identity.sh 'FILE_SYSTEM_UUID' "$NIDO_LOCALDISK_MOUNT"); then
+  export NIDO_LOCALDISK_IDENTITY
+  docker compose -f deploy/compose.yaml -f deploy/compose.localdisk.yaml config --quiet &&
+    docker compose -f deploy/compose.yaml -f deploy/compose.localdisk.yaml up -d --no-deps openlist
+fi
+```
+
+已有离线镜像或 Serve 代理时，继续使用启动时的 Compose 文件和变量，并把 `deploy/compose.localdisk.yaml` 追加在最后。容器从自身的 `/proc/self/mountinfo` 复核实际 bind，验证后才在临时内存文件系统中提供 `/run/nido-localdisk/disk`。挂载由独立的只读 bind 固定，变更磁盘后需重新核验并重建 OpenList。
+
+在管理员界面添加 `Local` 存储，逻辑路径用 `/LocalDisk`，根目录用 `/run/nido-localdisk/disk`。关闭该存储的缩略图、目录大小统计和索引。文件账号可限制到 `/LocalDisk`，只授予 WebDAV 读取权限。缺盘时用原来的 Compose 文件重建 OpenList，暂不叠加硬盘配置，其余存储可继续服务。重建完成并确认容器已不再绑定硬盘后，再在主机上卸载。 [Ubuntu 挂载手册](https://manpages.ubuntu.com/manpages/noble/man8/mount.8.html) · [Docker bind mount 文档](https://docs.docker.com/engine/storage/bind-mounts/)
