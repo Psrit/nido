@@ -23,4 +23,8 @@ Phase 0 依据系统只读检查、公开文档和镜像索引。Phase 1 依据�
 
 测试环境未发布容器端口。局域网和 Tailscale 上均无法直接连接宿主机的 `5244/tcp`。HTTPS、非授权网络访问及吞吐测试待完成。
 
-私有 HTTPS 入口与客户端端到端验证待完成。长期按 [Phase 0 的分视图 DNS 方案](phase-0.md#域名与-https-候选) 验证自定义域名。
+## Phase 1 Tailscale Serve 入口准备
+
+部署主机上已启动可选的 Caddy 转发容器，Caddy 配置校验通过。Caddy 通过内部 Compose 网络寻找 OpenList，入站使用权限为 `0200` 的 Unix socket。OpenList 与 Caddy 均无 Docker 宿主机端口绑定。从部署主机经 socket 验证首页 `200`、匿名 `401`、只读列目录 `207`、Range `206` 且字节匹配、上传 `403` 且未创建文件。
+
+注册 Serve 的 Unix socket 入口需主机管理员权限。私有 HTTPS 入口与客户端端到端验证待完成。长期按 [Phase 0 的分视图 DNS 方案](phase-0.md#域名与-https-候选) 验证自定义域名。

@@ -1,0 +1,11 @@
+{
+	admin off
+	auto_https off
+}
+
+:80 {
+	bind unix//run/nido-serve/openlist.sock
+	reverse_proxy openlist:5244 {
+		header_up X-Forwarded-Proto https
+	}
+}

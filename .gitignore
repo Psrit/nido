@@ -10,6 +10,7 @@ nido.toml
 /state/
 /backups/
 /deploy/sample/
+/deploy/serve-run/
 *.db
 *.db-*
 *.sqlite*

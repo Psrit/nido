@@ -73,3 +73,29 @@ ssh @sshOptions -N -L $forward -o "HostName=$nodeTailnetIp" -o "HostKeyAlias=$ve
 ```
 
 `$nodeTailnetIp` 可从可信的 `tailscale status` 获取，`$verifiedHostKeyName` 使用已知的同一台部署主机的密钥名称。使用相同的本机 URL 复测。SSH 仅在 Windows 的回环地址监听，部署主机侧保留隔离 Compose 配置。这一步验证各网络路径上的 WebDAV，稳定 HTTPS 入口需另行验证。
+
+## 在部署主机上准备临时 Tailscale Serve 入口
+
+在基础隔离实例上叠加 `deploy/compose.serve.yaml`。Caddy 在同一 Compose 内部网络中连接 `openlist:5244`，通过仅属主可写的 Unix socket 接收 Serve 请求。HTTPS 由 Tailscale 终止。两个容器均无需发布宿主机 TCP 端口。
+
+```sh
+install -d -m 700 deploy/serve-run
+export NIDO_SERVE_UID=$(id -u) NIDO_SERVE_GID=$(id -g)
+compose() { docker compose -f deploy/compose.yaml -f deploy/compose.serve.yaml "$@"; }
+compose config --quiet
+compose run --rm --no-deps --entrypoint caddy serve-proxy validate \
+  --config /etc/caddy/Caddyfile --adapter caddyfile
+compose up -d --no-deps serve-proxy
+curl --fail --unix-socket deploy/serve-run/openlist.sock http://localhost/
+```
+
+部署主机上继续使用离线 OpenList 时，`compose` 也需包含 `-f deploy/compose.offline.yaml`。Caddy 可按前文相同流程传输 `linux/arm64` 镜像。固定的索引随 Compose 模板记录，导入后核对镜像 ID `sha256:6e5bf6e6409f03049c41cf4b4c29fbd27b21c8551a900bdbceef3c3a5890b9df`。将核对后的镜像标记为 `nido-local/caddy:2.11.9-arm64`，并设置 `NIDO_SERVE_IMAGE` 为该标签。
+
+先用 `tailscale serve status` 检查部署主机上已有的 Serve 配置。获得授权并确认 443 根路径可用后执行以下命令。Linux 上注册 Unix socket 需要主机管理员权限。若 CLI 提示 tailnet 未启用 Serve，先由管理员根据 CLI 的链接完成 HTTPS 授权。
+
+```sh
+sudo tailscale serve --bg --https=443 "unix:$PWD/deploy/serve-run/openlist.sock"
+tailscale serve status
+```
+
+从已授权的 Tailscale 客户端打开 Serve 输出的 `https://…ts.net/`，WebDAV 路径为 `/dav/`。客户端须通过系统信任验证 HTTPS，并复测匿名访问、只读权限和 Range。关闭本次入口时，在确认 443 根路径为本次配置后执行 `sudo tailscale serve --https=443 off`，再用相同的 Compose 文件执行 `stop serve-proxy`。 [Tailscale Serve CLI](https://tailscale.com/docs/reference/tailscale-cli/serve) · [Caddy Unix socket 地址](https://caddyserver.com/docs/conventions#network-addresses)
