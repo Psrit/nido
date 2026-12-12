@@ -37,7 +37,7 @@ LAN 客户端直连、非授权网络外部测试、吞吐、移动端和 Infuse
 
 外接磁盘只读验收通过。Docker bind 保留 `ro` 和 `nosymfollow`。经私有 HTTPS 入口验证，匿名 WebDAV 请求返回 `401`，只读账号列目录返回 `207`，两次 Range 均返回 `206` 和预期字节数。
 
-Infuse 已通过局域网浏览和播放测试。真实盘写入和接回重挂仍待验证。写入验收需用户确认独立测试目录。
+Infuse 已通过局域网浏览和播放测试。真实盘写入仍待验证，写入验收需用户确认独立测试目录。
 
 ## Phase 1 开机恢复
 
@@ -45,4 +45,6 @@ Infuse 已通过局域网浏览和播放测试。真实盘写入和接回重挂�
 
 2026-12-12 完成带盘真实重启。通过启动 ID 变化确认本次是新启动，`nido-boot.service` 为 `enabled`、`active (exited)`，并记录了自己挂载的 ID。真实盘由该服务挂载成 `ro`、`nosymfollow`，Docker bind 也验证为只读。服务端和独立客户端 经 Tailscale HTTPS 入口均能打开首页并通过 `/Sample`、`/LocalDisk` 的 WebDAV 列目录检查，服务端匿名请求返回 `401`。
 
-同日完成物理缺盘启动。正常关机并拔出 USB 硬盘后，新的启动 ID、设备 UUID 不存在和无对应挂载均通过检查。`nido-boot.service` 正常结束并明确记录缺盘，OpenList 无硬盘 bind。服务端和独立客户端 经 Tailscale HTTPS 入口均实测首页 `200`、`/Sample` 列目录 `207`、`/LocalDisk` 列目录 `500`。列目录使用 WebDAV `PROPFIND Depth: 1`。接回硬盘后重挂仍待验证。
+同日完成物理缺盘启动。正常关机并拔出 USB 硬盘后，新的启动 ID、设备 UUID 不存在和无对应挂载均通过检查。`nido-boot.service` 正常结束并明确记录缺盘，OpenList 无硬盘 bind。服务端和独立客户端 经 Tailscale HTTPS 入口均实测首页 `200`、`/Sample` 列目录 `207`、`/LocalDisk` 列目录 `500`。列目录使用 WebDAV `PROPFIND Depth: 1`。
+
+接回原硬盘并重启 `nido-boot.service` 后，主机启动 ID 与缺盘启动一致。已核对挂载源 UUID、服务记录的挂载 ID、`ro`、`nosymfollow` 及 Docker bind 的只读标志。服务端和独立客户端 经原 HTTPS 入口复测两个 WebDAV 共享，列目录均返回 `207`。网页复查确认硬盘已恢复可见。
