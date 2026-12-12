@@ -1,0 +1,14 @@
+# Nido 项目文档
+
+Nido 管理私人存储节点的部署和生命周期。OpenList 提供文件浏览、网盘聚合和 WebDAV。经授权的客户端通过 Tailscale Serve 访问部署主机上的 Caddy，再由 Caddy 转发给 OpenList。Nido 的 CLI 和 TUI 用于管理节点，退出后播放与文件服务继续运行。
+
+## 配置与运行
+
+- [部署手册](docs/deployment.md) 安装隔离实例，建立私有入口，配置开机恢复、硬盘、网盘和镜像。
+- [使用指南](docs/user-guide.md) 接入播放器，管理磁盘，排查目录加载或播放问题。
+
+## 开发与验收
+
+- [开发指南](docs/development.md) 本地环境、测试、分支和 OpenList fork 的维护方式。
+- [项目状态](docs/project-status.md) 部署主机上的实际部署与验证记录。
+- [Phase 0 调查与实施计划](docs/phase-0.md) 初始架构、网络方案和版本路线。

@@ -1,0 +1,44 @@
+# 开发指南
+
+## 仓库结构
+
+| 路径 | 职责 |
+| --- | --- |
+| `nido/` | Python 节点管理 CLI、JSON 命令接口和终端界面。 |
+| `deploy/` | Compose、systemd、磁盘校验与只读出口、OpenList 镜像构建脚本。 |
+| `tests/` | 节点命令和磁盘管理的 Python 单元测试。 |
+| `docs/` | 部署步骤、日常操作、验收记录和路线图。 |
+
+## 本地环境与验证
+
+Python 3.11 或更新版本可运行维护工具。通过 `uv` 从仓库根目录运行单元测试。普通单元测试可在 Windows 或 Linux 上运行。真实挂载、systemd、Docker 和 Tailscale 验收在 Linux 节点上进行。
+
+```sh
+uv run --no-project python -m unittest discover -s tests
+```
+
+需要在开发环境安装命令时，可用 `uv venv` 创建项目环境，再用 `uv pip install -e .` 安装。节点端的系统安装方式见[节点管理](deployment.md#nido-命令与终端界面)。
+
+| 变更 | 验证方式 |
+| --- | --- |
+| 管理命令和磁盘 | 跑 Python 单元测试。涉及实机挂载时，用合成设备覆盖缺盘、错盘、只读和重插。 |
+| Compose 或服务启动 | 用实际文件组合执行 `docker compose config --quiet`，再以独立项目、命名卷和合成样本测试。改 systemd 单元时运行 `systemd-analyze verify`。 |
+| OpenList 或 WebDAV | 先跑对应 Go 包测试，再构建 ARM64 镜像。验证首页、匿名与只读权限、Range 响应字节，以及涉及的实际播放器。 |
+
+## 分支与依赖
+
+以 `dev` 为开发基线，功能分支验证后集成回 `dev`。稳定版本验收并得到确认后合入 `main`。按[开发约定](../AGENTS.md)组织原子提交，实际凭据、私有主机名、真实文件和节点状态保留在部署环境。
+
+OpenList fork 的补丁从上游 v4.2.10 出发。`d6123e24` 修正完整读取和单段 Range 遇到暂时容量不足时的 HTTP 状态，`2896c0eb` 在阿里云盘代理驱动中按块释放上游读取名额。两者分别维护。更新上游基线时，检查同类机制是否已变更，按需移植补丁并重新跑回归。 [OpenList 补丁分支](https://github.com/Psrit/OpenList/tree/codex/nido-aliyun-infuse)
+
+Nido 的 `deploy/build-openlist-aliyun.sh` 固定 fork 提交、Go 版本和前端归档摘要。镜像构建及回退见[部署手册](deployment.md#构建阿里云盘续播补丁镜像)。
+
+## 当前基线与路线
+
+| 阶段 | 状态与验证重点 |
+| --- | --- |
+| 当前运行基线 | 已在部署主机验证 Compose 私有部署、硬盘只读接入、缺盘保护和开机恢复。节点 CLI、TUI 和多盘热插拔已有实现。阿里云盘驱动已通过 Infuse、Nova 播放测试。 |
+| 管理完善 | 按既有路线收敛配置模型、状态探测和受控 `plan`、`apply`。继续验证实物多盘和长时间播放。 |
+| 生命周期 | 验证状态备份恢复、跨主机迁移、镜像升级回退、证书续期及自定义域名。 |
+
+各功能的验收范围见[项目状态](project-status.md)。长期计划见[Phase 0 调查与实施计划](phase-0.md#实施顺序与验收)。

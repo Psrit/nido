@@ -1,8 +1,16 @@
-# V0.1 隔离实例
+# 部署手册
+
+## 运行结构
+
+部署主机使用 Docker Compose 运行 OpenList 和 Caddy。来自已授权 Tailscale 客户端的 HTTPS 由 Tailscale Serve 经 Unix socket 交给 Caddy，Caddy 再经内部网络转发给 OpenList。OpenList 和 Caddy 都没有发布宿主机端口。OpenList 通过独立命名卷保存配置与状态。启用云盘时，只有 OpenList 额外接入出站网络。
+
+部署主机的启动和周期性磁盘检查分别由 `nido-boot.service` 和 `nido-disk-refresh.timer` 管理。实际硬盘按盘位校验后发布只读出口，阿里云盘由 OpenList 独立配置为 `/Cloud/Aliyun`。播放器设置见[使用指南](user-guide.md)，运行版本见[项目状态](project-status.md)。
+
+## V0.1 隔离实例
 
 此模板用于验证部署主机上的 OpenList。容器在 Compose 内部网络运行，状态保存在独立命名卷，合成文件目录始终只读挂载。容器网络仅供受控测试访问。生产 LAN 和 Tailscale 入口的验收见 [Phase 0 计划](phase-0.md)。
 
-## 启动
+### 启动
 
 在具备 Docker Compose 的 Linux 主机上进入项目目录。生成一次合成样本，再校验和启动 Compose。
 
@@ -67,7 +75,7 @@ docker build --platform linux/arm64 --network none --build-arg "OPENLIST_REVISIO
 docker run --rm --network none "$image" /opt/openlist/openlist version
 ```
 
-使用独立 Compose 项目和新状态卷先验收补丁。对于启用了 `NIDO_OFFLINE=yes` 的正式节点，在 `/etc/nido/boot.env` 中以 `NIDO_OPENLIST_IMAGE` 选择上述标签。去掉这一变量即可恢复原先导入的镜像标签。现场切换及回退都需要重建 OpenList 容器。
+使用独立 Compose 项目和新状态卷先验收补丁。正式节点启用 `NIDO_OFFLINE=yes` 并采用支持 `NIDO_OPENLIST_IMAGE` 的离线覆盖配置。已安装新版 `boot.sh` 的节点可在 `/etc/nido/boot.env` 设定该变量。当前部署主机的已安装脚本通过 Compose 项目配置读取镜像，现场把变量放在首个 Compose 文件所在目录的本地 `deploy/.env` 中。选择与回退均使用同一组实际 Compose 文件校验 `config --quiet` 并检查所选镜像。恢复原版时，移除生效配置中的镜像选择并核对原版标签。切换及回退时只重建 OpenList，保留原状态卷。
 
 ## 验收
 
