@@ -197,3 +197,9 @@ sudo /usr/bin/python3 -m nido tui
 脚本可在子命令前加 `--json`。例如 `sudo /usr/bin/python3 -m nido --json disk list`，成功包含 `version`、`command`、`ok` 和 `data`，操作失败时退出码为 `1`，并在 `error` 中返回代码与消息。成功的退出码为 `0`，命令参数错误为 `2`。OpenList 的共享路径与媒体账号仍在 OpenList 中配置，命令和 TUI 退出后服务继续运行。
 
 TUI 用方向键选择，`Tab` 切换磁盘和设备，`A` 登记，`M` 挂载，`U` 弹出，`F` 删除登记，`I` 初始化，`R` 刷新，`Q` 退出。输入时可按 `Esc` 取消，`Ctrl+U` 清空字段。
+
+## 接入互联网网盘
+
+默认情况下，OpenList 和 Caddy 只连接内部 Compose 网络。接入网盘时，经节点管理员同意后，在 `/etc/nido/boot.env` 设置 `NIDO_CLOUD_EGRESS=yes`。新版 `boot.sh` 会叠加 `deploy/compose.cloud.yaml`，仅为 OpenList 增加出站网络，Caddy 继续使用原有的内部网络和 Unix socket。部署前校验 Compose，生效时 OpenList 容器需要一次重建。
+
+在原有 HTTPS 入口的 OpenList 管理页面添加对应驱动，挂载路径使用 `/Cloud/<名称>`。首次接入选定一个允许访问的目录，按该驱动的说明完成授权。将读取网盘的 WebDAV 账号限制在此挂载路径，仅授予 WebDAV 读取权限。驱动认证信息通过管理页面保存。按驱动分别验证列目录、只读权限和文件分段读取，再记录客户端实际走直链或本机代理的结果。 [OpenList 存储通用设置](https://openlistteam.github.io/OpenList-Docs/guide/drivers/common)

@@ -33,6 +33,9 @@ compose() {
         set -- -f deploy/compose.localdisk.yaml "$@"
     fi
     set -- -f deploy/compose.serve.yaml "$@"
+    if [ "${NIDO_CLOUD_EGRESS:-no}" = yes ]; then
+        set -- -f deploy/compose.cloud.yaml "$@"
+    fi
     if [ "${NIDO_OFFLINE:-no}" = yes ]; then
         set -- -f deploy/compose.offline.yaml "$@"
     fi

@@ -1,0 +1,9 @@
+services:
+  openlist:
+    networks:
+      default: {}
+      cloud-egress: {}
+
+networks:
+  cloud-egress:
+    driver: bridge
