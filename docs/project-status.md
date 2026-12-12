@@ -1,6 +1,6 @@
 # Nido 项目状态
 
-更新于 2026-12-11。当前处于 Phase 1，V0.1 已建立本地 Git 仓库、Compose 模板和部署主机隔离实例。实施顺序见 [Phase 0 调查与实施计划](phase-0.md)，启动方式见 [部署手册](deployment.md)。
+更新于 2026-12-12。当前处于 Phase 1，V0.1 已建立本地 Git 仓库、Compose 模板和部署主机隔离实例。实施顺序见 [Phase 0 调查与实施计划](phase-0.md)，启动方式见 [部署手册](deployment.md)。
 
 | 状态 | 项目 | 验证环境与证据 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | 部分验证 | 外接磁盘 | 在 Linux 上验证 USB 外接 NTFS 分区的设备身份与首次只读挂载，服务用户可访问挂载根目录。供电和链路速率需按设备确认。 |
 | 已验证 | 隔离部署 | 已验证 OpenList v4.2.10 的 ARM64 离线镜像导入、摘要校验与 Compose 配置。服务使用非特权用户，未发布宿主机端口。 |
 | 已验证 | 合成文件与 WebDAV | 使用 Python HTTP 客户端和合成样本验收。首页 `200`，管理员可登录，访客文件列表 `401`，匿名 WebDAV 被拒绝。只读媒体账号 `PROPFIND` 为 `207`，Range 为 `206`，`Content-Range` 和 1024 字节均匹配。只读账号上传为 `403`，无新增文件。 |
-| 已验证 | 应用状态持久化 | `docker compose restart openlist` 后复测通过。强制重建 OpenList 容器后确认容器 ID 变化，管理员、媒体账号、`/Sample` 挂载和上述 WebDAV 检查再次通过。主机重启和开机启动待验。 |
+| 已验证 | 应用状态持久化 | `docker compose restart openlist` 后复测通过。强制重建 OpenList 容器后确认容器 ID 变化，管理员、媒体账号、`/Sample` 挂载和上述 WebDAV 检查再次通过。带盘重启也已通过，详见开机恢复记录。 |
 | 待验证 | 中继吞吐 | 分别测试直连和中继条件下的可用带宽。 |
 | 待验证 | DNS、TLS 和客户端 | DNS 托管商、自定义子域的分流解析、证书续期、非授权网络不可达、代理与 Tailscale 共存、Infuse 播放均待验。电视客户端尚待实机验收。 |
 
@@ -37,8 +37,10 @@ LAN 客户端直连、非授权网络外部测试、吞吐、移动端和 Infuse
 
 外接磁盘只读验收通过。Docker bind 保留 `ro` 和 `nosymfollow`。经私有 HTTPS 入口验证，匿名 WebDAV 请求返回 `401`，只读账号列目录返回 `207`，两次 Range 均返回 `206` 和预期字节数。
 
-真实盘写入、拔盘、重挂、开机启动及 Infuse 播放仍待验证。写入验收需用户确认独立测试目录。
+Infuse 已通过局域网浏览和播放测试。真实盘写入、物理缺盘开机和重挂仍待验证。写入验收需用户确认独立测试目录。
 
 ## Phase 1 开机恢复
 
-已在部署主机的独立 Compose 项目验证启动脚本和三个 Compose 叠加配置。使用当前已验证的只读挂载时，容器获得只读 bind、OpenList 能初始化 `/LocalDisk`，Caddy socket 和样本共享可用。以不存在的设备及路径模拟缺盘，停止并重新启动同一测试项目后，容器无真实盘 bind，`/LocalDisk` 拒绝访问，`/Sample` 仍可列目录。`systemd-analyze verify` 已检查单元文件。正式安装、真实重启的挂载路径和物理缺盘开机待验。
+已在部署主机的独立 Compose 项目验证启动脚本和三个 Compose 叠加配置。使用当前已验证的只读挂载时，容器获得只读 bind、OpenList 能初始化 `/LocalDisk`，Caddy socket 和样本共享可用。以不存在的设备及路径模拟缺盘，停止并重新启动同一测试项目后，容器无真实盘 bind，`/LocalDisk` 拒绝访问，`/Sample` 仍可列目录。`systemd-analyze verify` 已检查单元文件。
+
+2026-12-12 完成带盘真实重启。通过启动 ID 变化确认本次是新启动，`nido-boot.service` 为 `enabled`、`active (exited)`，并记录了自己挂载的 ID。真实盘由该服务挂载成 `ro`、`nosymfollow`，Docker bind 也验证为只读。服务端和独立客户端 经 Tailscale HTTPS 入口均能打开首页并通过 `/Sample`、`/LocalDisk` 的 WebDAV 列目录检查，服务端匿名请求返回 `401`。物理缺盘开机仍待验。
