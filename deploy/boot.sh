@@ -42,6 +42,7 @@ compose() {
     as_operator env \
         NIDO_SERVE_UID="$uid" NIDO_SERVE_GID="$gid" \
         NIDO_SERVE_IMAGE="${NIDO_SERVE_IMAGE:-}" \
+        NIDO_OPENLIST_IMAGE="${NIDO_OPENLIST_IMAGE:-}" \
         NIDO_LOCALDISK_MOUNT="${NIDO_LOCALDISK_MOUNT:-}" NIDO_LOCALDISK_IDENTITY="$disk_identity" \
         NIDO_DISK_EXPORTS="$state_dir/disks/exports" \
         docker --host unix:///run/docker.sock compose --project-name "$NIDO_PROJECT_NAME" \

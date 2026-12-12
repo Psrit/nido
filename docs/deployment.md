@@ -42,6 +42,33 @@ compose up -d --wait
 compose ps -a
 ```
 
+## 构建阿里云盘续播补丁镜像
+
+OpenList 补丁保存在 `Psrit/OpenList` 的 `codex/nido-aliyun-infuse` 分支。构建脚本固定源码提交、Go 1.27.3 和 OpenList 前端 v4.2.10 的归档摘要。使用临时目录从固定提交编译 Linux ARM64 程序，输出独立的 Docker 构建目录。若已有校验过的前端归档，可将其绝对路径设为 `NIDO_OPENLIST_FRONTEND_ARCHIVE`。 [OpenList fork](https://github.com/Psrit/OpenList/tree/codex/nido-aliyun-infuse)
+
+```sh
+git clone --branch codex/nido-aliyun-infuse https://github.com/Psrit/OpenList.git openlist-fork
+bash deploy/build-openlist-aliyun.sh openlist-fork /tmp/nido-openlist-aliyun-build
+```
+
+把构建目录复制到已导入原版 ARM64 镜像的部署主机。先校验归档和基础镜像，再构建补丁镜像并保留生成的镜像 ID。
+
+```sh
+cd /tmp/nido-openlist-aliyun-build
+sha256sum --check SHA256SUMS
+base=nido-local/openlist:v4.2.10-arm64-1781f1255a78
+test "$(docker image inspect --format '{{.Id}}/{{.Os}}/{{.Architecture}}' "$base")" = \
+  'sha256:1781f1255a7816206e77b8475674cb2fc93be1ebbac9d90af7aab3fa8cd12e69/linux/arm64'
+revision=$(cat revision)
+short_revision=$(cut -c1-12 revision)
+image="nido-local/openlist:v4.2.10-nido-$short_revision-arm64"
+docker build --platform linux/arm64 --network none --build-arg "OPENLIST_REVISION=$revision" \
+  --iidfile image.id --tag "$image" .
+docker run --rm --network none "$image" /opt/openlist/openlist version
+```
+
+使用独立 Compose 项目和新状态卷先验收补丁。对于启用了 `NIDO_OFFLINE=yes` 的正式节点，在 `/etc/nido/boot.env` 中以 `NIDO_OPENLIST_IMAGE` 选择上述标签。去掉这一变量即可恢复原先导入的镜像标签。现场切换及回退都需要重建 OpenList 容器。
+
 ## 验收
 
 - Web 首页可响应，管理员能登录，访客无法枚举样本。
