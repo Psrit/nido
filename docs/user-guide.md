@@ -1,15 +1,15 @@
 # 使用指南
 
-浏览器和播放器共用同一个私有 HTTPS 入口。设备先连接有权访问节点的 Tailscale 网络，再使用部署主机的 `.ts.net` 主机名。下文用 `PI_HOST` 代表该主机名。
+浏览器和播放器共用同一个私有 HTTPS 入口。使用 Tailscale Serve 时，设备先加入有权访问节点的 Tailscale 网络，再使用部署主机的 `.ts.net` 名称。下文用 `NIDO_HOST` 代表节点的 HTTPS 主机名。
 
 ## 浏览文件和播放视频
 
-在浏览器打开 `https://PI_HOST/`，使用获准访问目标目录的 OpenList 账号。在播放器内添加 WebDAV 共享，按表填写。
+在浏览器打开 `https://NIDO_HOST/`，使用获准访问目标目录的 OpenList 账号。在播放器内添加 WebDAV 共享，按表填写。
 
 | 字段 | Infuse | Nova Video Player |
 | --- | --- | --- |
 | 协议 | WebDAV (HTTPS) | `WEBDAVS` |
-| 服务器地址 | `PI_HOST` | `PI_HOST` |
+| 服务器地址 | `NIDO_HOST` | `NIDO_HOST` |
 | 端口 | `443` | `443` |
 | 路径 | `/dav` | `/dav` |
 | 用户名和密码 | 对应共享的 OpenList 只读账号 | 对应共享的 OpenList 只读账号 |
@@ -18,7 +18,7 @@
 
 ## 查看节点与磁盘状态
 
-在部署主机的 Nido 项目目录运行。浏览文件和播放视频时无需运行这些命令。
+在 Linux 部署主机的 Nido 项目目录运行。浏览文件和播放视频时无需运行这些命令。
 
 ```sh
 sudo /usr/bin/python3 -m nido node status
@@ -37,4 +37,4 @@ sudo /usr/bin/python3 -m nido tui
 | 只有一个共享打不开 | 检查该共享的只读账号与路径。硬盘账号和阿里云账号分别对应不同目录。 |
 | 能列目录，点播放或拖动进度条卡住 | 用同一部片比较从头播放、拖动，以及退出后重进续播。记录播放器、共享、操作和报错，便于核对 WebDAV Range。 |
 
-原版 OpenList 对阿里云盘的重叠读取曾返回 `416`。当前部署主机使用的 fork 补丁在上游并发上限为 1 时按块释放名额，兼容性测试已确认 Infuse 恢复可用。版本和实测数据见[阿里云盘续播补丁](project-status.md#阿里云盘续播补丁)。
+原版 OpenList 对阿里云盘的重叠读取曾返回 `416`。部署了 fork 补丁的节点在上游并发上限为 1 时会按块释放名额，兼容性测试已确认 Infuse 恢复可用。版本和实测数据见[阿里云盘续播补丁](project-status.md#阿里云盘续播补丁)。

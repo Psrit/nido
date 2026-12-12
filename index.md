@@ -1,6 +1,17 @@
 # Nido 项目文档
 
-Nido 管理私人存储节点的部署和生命周期。OpenList 提供文件浏览、网盘聚合和 WebDAV。经授权的客户端通过 Tailscale Serve 访问部署主机上的 Caddy，再由 Caddy 转发给 OpenList。Nido 的 CLI 和 TUI 用于管理节点，退出后播放与文件服务继续运行。
+Nido 管理私人存储节点的部署和生命周期。OpenList 提供文件浏览、网盘聚合和 WebDAV。使用 Tailscale 私有入口时，授权客户端通过部署主机上的 Caddy 连接 OpenList。Nido 的 CLI 和 TUI 用于管理节点，退出后播放与文件服务继续运行。
+
+```{toctree}
+:hidden:
+
+docs/deployment
+docs/user-guide
+docs/development
+docs/project-status
+docs/phase-0
+AGENTS
+```
 
 ## 配置与运行
 

@@ -23,7 +23,17 @@ uv run --no-project python -m unittest discover -s tests
 | --- | --- |
 | 管理命令和磁盘 | 跑 Python 单元测试。涉及实机挂载时，用合成设备覆盖缺盘、错盘、只读和重插。 |
 | Compose 或服务启动 | 用实际文件组合执行 `docker compose config --quiet`，再以独立项目、命名卷和合成样本测试。改 systemd 单元时运行 `systemd-analyze verify`。 |
-| OpenList 或 WebDAV | 先跑对应 Go 包测试，再构建 ARM64 镜像。验证首页、匿名与只读权限、Range 响应字节，以及涉及的实际播放器。 |
+| OpenList 或 WebDAV | 先跑对应 Go 包测试，再构建目标平台镜像。当前仓库提供的是 Linux ARM64 补丁构建脚本。验证首页、匿名与只读权限、Range 响应字节，以及涉及的实际播放器。 |
+
+## 构建文档
+
+在仓库根目录运行，`uv` 会按文档依赖文件创建构建环境。Sphinx 将警告视为构建失败。
+
+```sh
+uv run --no-project --with-requirements docs/requirements.txt sphinx-build -c docs -W -b html . docs/_build/html
+```
+
+构建成功后打开 `docs/_build/html/index.html`。新增页面时同步更新[文档首页](../index.md)的导航和 Sphinx 目录。
 
 ## 分支与依赖
 

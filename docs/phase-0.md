@@ -1,6 +1,6 @@
 # Phase 0 调查与实施计划
 
-V0.1 的首个可运行目标是在 ARM64 Linux 主机上用 Docker Compose 启动一个独立的 OpenList 实例，以合成样本验证浏览、WebDAV 鉴权、Range 和状态持久化。可访问主机的调查证据和未验证项见 [项目状态](project-status.md)。
+V0.1 的首个可运行目标是用 Docker Compose 启动一个独立的 OpenList 实例，以合成样本验证浏览、WebDAV 鉴权、Range 和状态持久化。首轮实机选择 ARM64 Linux 主机。调查证据和未验证项见[项目状态](project-status.md)，适用于 Linux 主机的操作步骤见[部署手册](deployment.md)。
 
 ## 架构候选
 
@@ -21,8 +21,8 @@ V0.1 的首个可运行目标是在 ARM64 Linux 主机上用 Docker Compose 启�
 | 方案 | 适用阶段与验证条件 |
 | --- | --- |
 | 私有 IP 验证 | 最初在隔离环境验证协议。服务访问范围、端口转发和凭据传输安全确认后，再分别从 LAN 和 tailnet 测试。 |
-| MagicDNS | 用于支持 Tailscale DNS 的客户端验证部署主机设备名访问。设备名和 Tailscale 自带证书适用于其 `ts.net` 名称，主机迁移与 Apple TV 的纯 LAN 访问还需单独验证。 |
-| 自定义域名分视图 DNS + DNS-01 | 长期首选。家庭 DNS 将 `nido.<用户域名>` 指向部署主机的 LAN 地址，tailnet 的受限 DNS 将同名指向 tailnet 私有地址。部署主机上的 HTTPS 入口使用自定义子域证书，由 DNS-01 验证域控和续期。迁移时变更私有解析目标。需要确认家庭 DNS 能力、DNS 托管商、证书续期方式和最小权限凭据。 |
+| MagicDNS | 用于支持 Tailscale DNS 的客户端以设备名访问部署主机。设备名和 Tailscale 自带证书适用于其 `ts.net` 名称，主机迁移与 Apple TV 的纯 LAN 访问还需单独验证。 |
+| 自定义域名分视图 DNS + DNS-01 | 长期首选。家庭 DNS 将 `nido.<用户域名>` 指向部署主机的 LAN 地址，tailnet 的受限 DNS 将同名指向 tailnet 私有地址。HTTPS 入口使用自定义子域证书，由 DNS-01 验证域控和续期。迁移时变更私有解析目标。需要确认家庭 DNS 能力、DNS 托管商、证书续期方式和最小权限凭据。 |
 
 分别验证 LAN、tailnet 和无权限的外网访问，记录是否解析及是否能建连。实际客户端加测 Clash DNS、DNS 缓存、DNS rebinding 防护、证书信任和 Apple TV 局域网解析。云端通过已有 Tailscale 路径参与中继，记录连接类型和吞吐。 [Tailscale DNS](https://tailscale.com/docs/reference/dns-in-tailscale) · [MagicDNS](https://tailscale.com/docs/features/magicdns) · [Tailscale HTTPS](https://tailscale.com/docs/how-to/set-up-https-certificates) · [连接类型](https://tailscale.com/docs/reference/connection-types) · [Let's Encrypt DNS-01](https://letsencrypt.org/docs/challenge-types/)
 
@@ -33,7 +33,7 @@ V0.1 的首个可运行目标是在 ARM64 Linux 主机上用 Docker Compose 启�
 
 ## 实施顺序与验收
 
-1. **V0.1 建立仓库和隔离实例。** 初始化本地 Git，建立 README、AGENTS.md、运行时忽略规则和最小 Compose 模板。用 `docker compose config --quiet` 校验后，在部署主机上启动固定镜像，以样本文件验证管理员登录、禁用匿名、只读媒体账号和命名卷持久化。验证 `PROPFIND` 返回 `207`，对样本发起 `Range: bytes=0-1023` 并检查 `206`、`Content-Range` 和实际响应字节。用只读账号在样本区确认写请求被拒绝。
+1. **V0.1 建立仓库和隔离实例。** 初始化本地 Git，建立 README、AGENTS.md、运行时忽略规则和最小 Compose 模板。用 `docker compose config --quiet` 校验后，在测试主机上启动固定镜像，以样本文件验证管理员登录、禁用匿名、只读媒体账号和命名卷持久化。验证 `PROPFIND` 返回 `207`，对样本发起 `Range: bytes=0-1023` 并检查 `206`、`Content-Range` 和实际响应字节。用只读账号在样本区确认写请求被拒绝。
 2. **V0.1 验证访问与存储。** 在确认私有访问方式后，从 LAN 和 tailnet 各测一遍，确认未授权路径不可达。用当前网络实测 Tailscale 直连或中继及吞吐。硬盘连接后先读取设备、文件系统、UUID 和挂载状态，用户确认后只读接入。授权的独立目录用于写入测试。用模拟介质测试缺盘与安全卸载，再验证选定网盘驱动和 Infuse 拖动、续播。服务和状态持久化通过后，再安排部署主机重启验收。
 3. **V0.2 实现管理 CLI。** 以仓库和实测行为为依据收敛 TOML Schema，实现状态探测、无副作用的计划、幂等应用、安全卸载和配置恢复。用模拟环境覆盖错误磁盘、挂载丢失、服务启动失败和写入排空，加入单元测试及 CI。
 4. **V0.3 至 V1.0 验证迁移和生命周期。** 验证分视图 DNS、证书续期、配置备份恢复和跨主机迁移，逐步补齐版本更新与回滚。把用户文件、OpenList 状态和凭据的恢复分别验收。后续只在实际设备上确认各平台、NAS 或 Apple TV 支持状态。

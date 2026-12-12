@@ -1,14 +1,16 @@
 # 部署手册
 
-## 运行结构
+## 部署环境与运行结构
 
-部署主机使用 Docker Compose 运行 OpenList 和 Caddy。来自已授权 Tailscale 客户端的 HTTPS 由 Tailscale Serve 经 Unix socket 交给 Caddy，Caddy 再经内部网络转发给 OpenList。OpenList 和 Caddy 都没有发布宿主机端口。OpenList 通过独立命名卷保存配置与状态。启用云盘时，只有 OpenList 额外接入出站网络。
+选择具备 Docker Engine 和 Compose v2 的 Linux 主机。在线部署从固定的多架构镜像索引选择主机支持的平台。离线部署时，按目标主机的平台拉取并核对镜像。若使用自动开机和磁盘管理功能，节点还需要 systemd、Python 3.11 或更新版本和本地管理员权限。实机验证环境见[项目状态](project-status.md)。
 
-部署主机的启动和周期性磁盘检查分别由 `nido-boot.service` 和 `nido-disk-refresh.timer` 管理。实际硬盘按盘位校验后发布只读出口，阿里云盘由 OpenList 独立配置为 `/Cloud/Aliyun`。播放器设置见[使用指南](user-guide.md)，运行版本见[项目状态](project-status.md)。
+OpenList 通过命名卷保存配置与状态。启用 Tailscale 私有入口时，Serve 经 Unix socket 把请求交给 Caddy，再由 Caddy 经内部网络转发给 OpenList。该配置不发布宿主机端口。云盘接入需要为 OpenList 增加出站网络。
+
+安装节点管理功能后，启动和周期性磁盘检查分别由 `nido-boot.service` 和 `nido-disk-refresh.timer` 管理。实际硬盘按盘位校验后发布只读出口，阿里云盘由 OpenList 独立配置为 `/Cloud/Aliyun`。播放器设置见[使用指南](user-guide.md)。
 
 ## V0.1 隔离实例
 
-此模板用于验证部署主机上的 OpenList。容器在 Compose 内部网络运行，状态保存在独立命名卷，合成文件目录始终只读挂载。容器网络仅供受控测试访问。生产 LAN 和 Tailscale 入口的验收见 [Phase 0 计划](phase-0.md)。
+此模板用于首次验证 OpenList。容器在 Compose 内部网络运行，状态保存在独立命名卷，合成文件目录以只读方式挂载。容器网络仅供受控测试访问。生产 LAN 和 Tailscale 入口的验收见 [Phase 0 计划](phase-0.md)。
 
 ### 启动
 
@@ -28,22 +30,29 @@ docker compose -f deploy/compose.yaml ps
 
 ## Docker Hub 不可达时
 
-从能访问 Docker Hub 的机器下载同一固定索引中的 ARM64 镜像，然后通过 SSH 文件传输将归档复制到部署主机。传输后比较源和目标归档的 SHA-256。
+在能访问 Docker Hub 的机器上，从 `deploy/compose.yaml` 里的固定索引下载与部署主机匹配的镜像。下面以 `linux/amd64` 为例，ARM64 主机使用 `linux/arm64`。记录所选平台的镜像 ID，它对应平台清单中的配置摘要。 [crane manifest](https://github.com/google/go-containerregistry/blob/main/cmd/crane/doc/crane_manifest.md)
 
 ```sh
-crane pull --platform linux/arm64 \
-  'index.docker.io/openlistteam/openlist:v4.2.10@sha256:a014c4d7c9ea4960a57eb22d0541c1753d141016846e8e0f67f3547d573d4547' \
-  openlist-arm64.tar
+platform=linux/amd64
+image_ref='docker.io/openlistteam/openlist:v4.2.10@sha256:a014c4d7c9ea4960a57eb22d0541c1753d141016846e8e0f67f3547d573d4547'
+crane manifest --platform "$platform" "$image_ref" \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["config"]["digest"])'
+crane pull --platform "$platform" "$image_ref" openlist-image.tar
+sha256sum openlist-image.tar > openlist-image.tar.sha256
 ```
 
-在部署主机的项目目录导入并核对镜像，再用离线覆盖配置校验、启动和查看状态。
+将镜像和 SHA-256 文件复制到部署主机的项目目录。设置与下载时一致的平台和记录下的镜像 ID，再导入并校验。离线覆盖配置从 `NIDO_OPENLIST_IMAGE` 选择本地镜像。
 
 ```sh
 set -eu
-docker load -i openlist-arm64.tar
-image_id=sha256:1781f1255a7816206e77b8475674cb2fc93be1ebbac9d90af7aab3fa8cd12e69
-test "$(docker image inspect --format '{{.Id}}/{{.Os}}/{{.Architecture}}' "$image_id")" = "$image_id/linux/arm64"
-docker tag "$image_id" nido-local/openlist:v4.2.10-arm64-1781f1255a78
+platform=linux/amd64
+image_id='sha256:YOUR_IMAGE_CONFIG_DIGEST'
+sha256sum --check openlist-image.tar.sha256
+docker load -i openlist-image.tar
+test "$(docker image inspect --format '{{.Id}}/{{.Os}}/{{.Architecture}}' "$image_id")" = "$image_id/$platform"
+short_id=$(printf '%s' "${image_id#sha256:}" | cut -c1-12)
+export NIDO_OPENLIST_IMAGE="nido-local/openlist:v4.2.10-${platform#linux/}-$short_id"
+docker tag "$image_id" "$NIDO_OPENLIST_IMAGE"
 compose() { docker compose -f deploy/compose.yaml -f deploy/compose.offline.yaml "$@"; }
 compose config --quiet
 compose up -d --wait
@@ -59,7 +68,7 @@ git clone --branch codex/nido-aliyun-infuse https://github.com/Psrit/OpenList.gi
 bash deploy/build-openlist-aliyun.sh openlist-fork /tmp/nido-openlist-aliyun-build
 ```
 
-把构建目录复制到已导入原版 ARM64 镜像的部署主机。先校验归档和基础镜像，再构建补丁镜像并保留生成的镜像 ID。
+以下构建配方针对 Linux ARM64。把构建目录复制到已导入原版 ARM64 镜像的构建主机。先校验归档和基础镜像，再构建补丁镜像并保留生成的镜像 ID。
 
 ```sh
 cd /tmp/nido-openlist-aliyun-build
@@ -75,7 +84,7 @@ docker build --platform linux/arm64 --network none --build-arg "OPENLIST_REVISIO
 docker run --rm --network none "$image" /opt/openlist/openlist version
 ```
 
-使用独立 Compose 项目和新状态卷先验收补丁。正式节点启用 `NIDO_OFFLINE=yes` 并采用支持 `NIDO_OPENLIST_IMAGE` 的离线覆盖配置。已安装新版 `boot.sh` 的节点可在 `/etc/nido/boot.env` 设定该变量。当前部署主机的已安装脚本通过 Compose 项目配置读取镜像，现场把变量放在首个 Compose 文件所在目录的本地 `deploy/.env` 中。选择与回退均使用同一组实际 Compose 文件校验 `config --quiet` 并检查所选镜像。恢复原版时，移除生效配置中的镜像选择并核对原版标签。切换及回退时只重建 OpenList，保留原状态卷。
+使用独立 Compose 项目和新状态卷先验收补丁。正式节点启用 `NIDO_OFFLINE=yes` 时，可通过支持镜像选择的 `boot.sh` 在 `/etc/nido/boot.env` 设置 `NIDO_OPENLIST_IMAGE`。使用手动 Compose 或仍通过 Compose 项目配置读取变量的安装，可在首个 Compose 文件的目录 `deploy/` 下使用本地 `.env`，并用实际启动命令确认生效。切换与回退均校验 `config --quiet` 和 `config --images`。回退时将 `NIDO_OPENLIST_IMAGE` 指回该主机上之前核对过的本地镜像。切换及回退时只重建 OpenList，保留原状态卷。
 
 ## 验收
 
@@ -88,28 +97,29 @@ docker run --rm --network none "$image" /opt/openlist/openlist version
 
 ## 从 Windows 验证私有访问
 
-通过已有 SSH 登录建立临时本地端口转发。PowerShell 示例假定 `storage-node` 已指向部署主机的 LAN 地址，且已验证主机密钥。先读取当前容器地址，重建容器后需重新读取。
+通过已有 SSH 登录建立临时本地端口转发。将 `NIDO_SSH_ALIAS` 替换为部署主机已验证主机密钥的 SSH 别名，将 `OPENLIST_CONTAINER` 换成隔离实例的容器名。以下命令适用于只有一个 Compose 网络的隔离实例。重建容器后重新读取地址。
 
 ```powershell
 $sshOptions = @('-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
     '-o', 'UpdateHostKeys=no', '-o', 'ExitOnForwardFailure=yes')
-$containerIp = ssh @sshOptions storage-node 'docker inspect nido-lab-openlist-1 --format "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}"'
+$nodeSsh = 'NIDO_SSH_ALIAS'
+$containerIp = ssh @sshOptions $nodeSsh 'docker inspect OPENLIST_CONTAINER --format "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}"'
 if ($LASTEXITCODE -ne 0 -or -not $containerIp) { throw 'Cannot resolve the OpenList lab container address' }
 $forward = "127.0.0.1:15244:$($containerIp.Trim()):5244"
-ssh @sshOptions -N -L $forward storage-node
+ssh @sshOptions -N -L $forward $nodeSsh
 ```
 
 在另一个窗口连接 `http://127.0.0.1:15244/dav/`，使用隔离实例的媒体账号执行上面的读取检查。按 Ctrl+C 关闭隧道后，本机端口应不可访问。
 
-要走 tailnet，先关闭 LAN 隧道。将 `HostName` 设为同一台部署主机的 Tailscale IPv4，将 `HostKeyAlias` 设为已验证的 LAN 主机密钥在 `known_hosts` 中的名称，继续使用严格主机密钥校验。
+要走 tailnet，先关闭 LAN 隧道。将 `HostName` 设为同一部署主机的 Tailscale IPv4，将 `HostKeyAlias` 设为已验证的 LAN 主机密钥在 `known_hosts` 中的名称，继续使用严格主机密钥校验。
 
 ```powershell
-ssh @sshOptions -N -L $forward -o "HostName=$nodeTailnetIp" -o "HostKeyAlias=$verifiedHostKeyName" storage-node
+ssh @sshOptions -N -L $forward -o "HostName=$nodeTailnetIp" -o "HostKeyAlias=$verifiedHostKeyName" $nodeSsh
 ```
 
-`$nodeTailnetIp` 可从可信的 `tailscale status` 获取，`$verifiedHostKeyName` 使用已知的同一台部署主机的密钥名称。使用相同的本机 URL 复测。SSH 仅在 Windows 的回环地址监听，部署主机侧保留隔离 Compose 配置。这一步验证各网络路径上的 WebDAV，稳定 HTTPS 入口需另行验证。
+`$nodeTailnetIp` 可从可信的 `tailscale status` 获取，`$verifiedHostKeyName` 使用同一部署主机的已知密钥名称。使用相同的本机 URL 复测。SSH 仅在 Windows 的回环地址监听，部署主机保留隔离 Compose 配置。这一步验证各网络路径上的 WebDAV，稳定 HTTPS 入口另行验证。
 
-## 在部署主机上准备临时 Tailscale Serve 入口
+## 配置私有 Tailscale Serve 入口
 
 在基础隔离实例上叠加 `deploy/compose.serve.yaml`。Caddy 在同一 Compose 内部网络中连接 `openlist:5244`，通过仅属主可写的 Unix socket 接收 Serve 请求。HTTPS 由 Tailscale 终止。两个容器均无需发布宿主机 TCP 端口。
 
@@ -124,7 +134,7 @@ compose up -d --no-deps serve-proxy
 curl --fail --unix-socket deploy/serve-run/openlist.sock http://localhost/
 ```
 
-部署主机上继续使用离线 OpenList 时，`compose` 也需包含 `-f deploy/compose.offline.yaml`。Caddy 可按前文相同流程传输 `linux/arm64` 镜像。固定的索引随 Compose 模板记录，导入后核对镜像 ID `sha256:6e5bf6e6409f03049c41cf4b4c29fbd27b21c8551a900bdbceef3c3a5890b9df`。将核对后的镜像标记为 `nido-local/caddy:2.11.9-arm64`，并设置 `NIDO_SERVE_IMAGE` 为该标签。
+继续使用离线 OpenList 时，`compose` 也需包含 `-f deploy/compose.offline.yaml`。Caddy 可用相同的离线流程处理，使用 `deploy/compose.serve.yaml` 中的索引和目标主机平台，校验后将 `NIDO_SERVE_IMAGE` 设为导入的本地标签。
 
 先用 `tailscale serve status` 检查部署主机上已有的 Serve 配置。获得授权并确认 443 根路径可用后执行以下命令。Linux 上注册 Unix socket 需要主机管理员权限。若 CLI 提示 tailnet 未启用 Serve，先由管理员根据 CLI 的链接完成 HTTPS 授权。
 
@@ -137,7 +147,7 @@ tailscale serve status
 
 ## 只读接入本地硬盘
 
-先用文件系统 UUID 在部署主机上只读挂载硬盘。使用 NTFS-3G 时首次挂载加 `ro,norecover`。确认挂载点是目标磁盘后，为挂载点启用内核的 `nosymfollow`，避免 OpenList 沿硬盘中的符号链接读取盘外路径。
+先在 Linux 部署主机上按文件系统 UUID 只读挂载硬盘。使用 NTFS-3G 时首次挂载加 `ro,norecover`。确认挂载点是目标磁盘后，为挂载点启用内核的 `nosymfollow`，避免 OpenList 沿硬盘中的符号链接读取盘外路径。
 
 ```sh
 sudo mount -i -o remount,bind,ro,nosymfollow,nodev,nosuid,noexec /mnt/nido/disk
@@ -163,7 +173,7 @@ fi
 
 Linux 上可用 `nido-boot.service` 接管已有 Compose 实例的开机启动。该单元在 Docker 启动后按 UUID 等待 NTFS 设备，最多等待 10 秒。硬盘通过身份和只读检查时才绑定到 OpenList。缺盘、错盘、挂载失败或容器无法验证绑定时，单元启动不带硬盘的 Compose 配置，既有 `/LocalDisk` 无法读取，样本共享仍可使用。服务关闭时先停容器，再正常卸载由该单元挂载的卷。已存在的手动挂载由其原管理方式负责卸载。
 
-在已有的部署主机实例中使用 `deploy/boot.env.example` 填写现场值。项目名、目录与用户须和当前实例一致，才能沿用容器、状态卷及 Serve socket。预先导入所需的固定镜像。现有离线安装启用 `NIDO_OFFLINE=yes`，并设置已导入的 Caddy 标签。Serve 的路由由现有 `tailscaled` 配置负责。
+在部署主机上用 `deploy/boot.env.example` 填写现场值。迁移已有实例时，项目名、目录与用户须和当前实例一致，才能沿用容器、状态卷及 Serve socket。离线部署先导入与主机平台匹配的镜像，启用 `NIDO_OFFLINE=yes`，并设置 OpenList 和 Caddy 的本地标签。Serve 的路由由现有 `tailscaled` 配置负责。
 
 ```sh
 sudo install -d -m 0755 /opt/nido-boot /etc/nido
