@@ -134,10 +134,15 @@ Linux 上可用 `nido-boot.service` 接管已有 Compose 实例的开机启动�
 sudo install -d -m 0755 /opt/nido-boot /etc/nido
 sudo install -m 0644 deploy/boot.sh deploy/localdisk-identity.sh /opt/nido-boot/
 sudo install -m 0600 /path/to/local-boot.env /etc/nido/boot.env
-sudo install -m 0644 deploy/nido-boot.service /etc/systemd/system/
-sudo systemd-analyze verify /etc/systemd/system/nido-boot.service
+sudo install -m 0644 deploy/nido-boot.service deploy/nido-disk-refresh.service \
+  deploy/nido-disk-refresh.timer /etc/systemd/system/
+sudo systemd-analyze verify /etc/systemd/system/nido-boot.service \
+  /etc/systemd/system/nido-disk-refresh.service /etc/systemd/system/nido-disk-refresh.timer
 sudo systemctl daemon-reload
 sudo systemctl enable --now nido-boot.service
+sudo systemctl enable --now nido-disk-refresh.timer
 ```
 
-用 `systemctl status nido-boot.service` 和 `journalctl -b -u nido-boot.service` 检查本次启动结果，再从 Tailscale 客户端验收网页、`/Sample` 和 `/LocalDisk`。实物缺盘验收在正常关机后拔盘，再开机观察。重新连接硬盘后可重启该单元或主机，重新进行挂载检查。需回到手动模式时，先 `sudo systemctl disable --now nido-boot.service`，再按原 Compose 启动步骤恢复。 [systemd 服务启动和关闭顺序](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) · [Compose 启动验证](https://docs.docker.com/reference/cli/docker/compose/up/)
+从早期版本升级时，安装后重启 `nido-boot.service` 一次，再启用刷新计时器。计时器每隔约 10 秒检查设备。接回原盘后，Nido 校验 UUID 和内核设备代次，使用 `ro,norecover` 挂载并确认保留 `nosymfollow`。绑定变化时只重建 OpenList，Tailscale Serve 和 Caddy 继续运行。出现错误或错盘时 `/LocalDisk` 保持离线。 [systemd 计时器](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html)
+
+用 `systemctl status nido-boot.service`、`systemctl list-timers nido-disk-refresh.timer` 和 `journalctl -b -u nido-boot.service` 检查状态，再从 Tailscale 客户端验收网页、`/Sample` 和 `/LocalDisk`。做拔插验收时，先 `sudo systemctl stop nido-boot.service`，并用 `findmnt --mountpoint /mnt/nido/disk` 确认已卸载，再拔盘。缺盘时执行 `sudo systemctl start nido-boot.service`，等 `/Sample` 恢复后接回硬盘，观察计时器自动恢复。停止期间，计时器不会启动 Nido。回到手动模式时，先停用计时器和开机服务，再按原 Compose 启动步骤恢复。 [systemd 服务启动和关闭顺序](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) · [Compose 启动验证](https://docs.docker.com/reference/cli/docker/compose/up/)

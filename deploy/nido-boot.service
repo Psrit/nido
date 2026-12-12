@@ -10,6 +10,7 @@ RemainAfterExit=yes
 RuntimeDirectory=nido-boot
 EnvironmentFile=/etc/nido/boot.env
 ExecStart=/bin/sh /opt/nido-boot/boot.sh start
+ExecReload=/bin/sh /opt/nido-boot/boot.sh refresh
 ExecStop=/bin/sh /opt/nido-boot/boot.sh stop
 TimeoutStartSec=150
 TimeoutStopSec=45

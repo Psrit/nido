@@ -1,0 +1,9 @@
+[Unit]
+Description=Recheck Nido's optional local disk
+After=nido-boot.service
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/bin/systemctl is-active --quiet nido-boot.service
+ExecStart=/usr/bin/systemctl reload nido-boot.service
+TimeoutStartSec=160

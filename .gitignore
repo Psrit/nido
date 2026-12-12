@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 /.boot.env.stage
+/.hotplug-stage/
 nido.toml
 *.pem
 *.key

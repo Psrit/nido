@@ -48,3 +48,7 @@ Infuse 已通过局域网浏览和播放测试。真实盘写入仍待验证，�
 同日完成物理缺盘启动。正常关机并拔出 USB 硬盘后，新的启动 ID、设备 UUID 不存在和无对应挂载均通过检查。`nido-boot.service` 正常结束并明确记录缺盘，OpenList 无硬盘 bind。服务端和独立客户端 经 Tailscale HTTPS 入口均实测首页 `200`、`/Sample` 列目录 `207`、`/LocalDisk` 列目录 `500`。列目录使用 WebDAV `PROPFIND Depth: 1`。
 
 接回原硬盘并重启 `nido-boot.service` 后，主机启动 ID 与缺盘启动一致。已核对挂载源 UUID、服务记录的挂载 ID、`ro`、`nosymfollow` 及 Docker bind 的只读标志。服务端和独立客户端 经原 HTTPS 入口复测两个 WebDAV 共享，列目录均返回 `207`。网页复查确认硬盘已恢复可见。
+
+## Phase 1 插盘自动恢复
+
+已在部署主机的独立 Compose 项目验证刷新脚本。缺盘和错 UUID 均保持离线。选中已验证的只读盘后，刷新仅重建 OpenList，Caddy 容器 ID 保持一致。重复检查同一挂载时两个容器 ID 均不变化。模拟旧挂载对应的设备代次已变化时，OpenList 退回无盘配置，系统仍能通过 Caddy 打开网页，现场原有挂载未受影响。`systemd-analyze verify` 检查了开机服务、刷新服务和计时器。正式安装、实物安全拔插和计时器自动恢复待验。
