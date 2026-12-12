@@ -1,0 +1,18 @@
+[Unit]
+Description=Start Nido with an optional read-only local disk
+Requires=docker.service
+Wants=tailscaled.service
+After=docker.service tailscaled.service local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=nido-boot
+EnvironmentFile=/etc/nido/boot.env
+ExecStart=/bin/sh /opt/nido-boot/boot.sh start
+ExecStop=/bin/sh /opt/nido-boot/boot.sh stop
+TimeoutStartSec=150
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target

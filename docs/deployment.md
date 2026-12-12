@@ -123,3 +123,21 @@ fi
 已有离线镜像或 Serve 代理时，继续使用启动时的 Compose 文件和变量，并把 `deploy/compose.localdisk.yaml` 追加在最后。容器从自身的 `/proc/self/mountinfo` 复核实际 bind，验证后才在临时内存文件系统中提供 `/run/nido-localdisk/disk`。挂载由独立的只读 bind 固定，变更磁盘后需重新核验并重建 OpenList。
 
 在管理员界面添加 `Local` 存储，逻辑路径用 `/LocalDisk`，根目录用 `/run/nido-localdisk/disk`。关闭该存储的缩略图、目录大小统计和索引。文件账号可限制到 `/LocalDisk`，只授予 WebDAV 读取权限。缺盘时用原来的 Compose 文件重建 OpenList，暂不叠加硬盘配置，其余存储可继续服务。重建完成并确认容器已不再绑定硬盘后，再在主机上卸载。 [Ubuntu 挂载手册](https://manpages.ubuntu.com/manpages/noble/man8/mount.8.html) · [Docker bind mount 文档](https://docs.docker.com/engine/storage/bind-mounts/)
+
+## 开机自动恢复
+
+Linux 上可用 `nido-boot.service` 接管已有 Compose 实例的开机启动。该单元在 Docker 启动后按 UUID 等待 NTFS 设备，最多等待 10 秒。硬盘通过身份和只读检查时才绑定到 OpenList。缺盘、错盘、挂载失败或容器无法验证绑定时，单元启动不带硬盘的 Compose 配置，既有 `/LocalDisk` 无法读取，样本共享仍可使用。服务关闭时先停容器，再正常卸载由该单元挂载的卷。已存在的手动挂载由其原管理方式负责卸载。
+
+在已有的部署主机实例中使用 `deploy/boot.env.example` 填写现场值。项目名、目录与用户须和当前实例一致，才能沿用容器、状态卷及 Serve socket。预先导入所需的固定镜像。现有离线安装启用 `NIDO_OFFLINE=yes`，并设置已导入的 Caddy 标签。Serve 的路由由现有 `tailscaled` 配置负责。
+
+```sh
+sudo install -d -m 0755 /opt/nido-boot /etc/nido
+sudo install -m 0644 deploy/boot.sh deploy/localdisk-identity.sh /opt/nido-boot/
+sudo install -m 0600 /path/to/local-boot.env /etc/nido/boot.env
+sudo install -m 0644 deploy/nido-boot.service /etc/systemd/system/
+sudo systemd-analyze verify /etc/systemd/system/nido-boot.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now nido-boot.service
+```
+
+用 `systemctl status nido-boot.service` 和 `journalctl -b -u nido-boot.service` 检查本次启动结果，再从 Tailscale 客户端验收网页、`/Sample` 和 `/LocalDisk`。实物缺盘验收在正常关机后拔盘，再开机观察。重新连接硬盘后可重启该单元或主机，重新进行挂载检查。需回到手动模式时，先 `sudo systemctl disable --now nido-boot.service`，再按原 Compose 启动步骤恢复。 [systemd 服务启动和关闭顺序](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) · [Compose 启动验证](https://docs.docker.com/reference/cli/docker/compose/up/)

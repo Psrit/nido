@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+/.boot.env.stage
 nido.toml
 *.pem
 *.key

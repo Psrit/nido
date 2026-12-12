@@ -38,3 +38,7 @@ LAN 客户端直连、非授权网络外部测试、吞吐、移动端和 Infuse
 外接磁盘只读验收通过。Docker bind 保留 `ro` 和 `nosymfollow`。经私有 HTTPS 入口验证，匿名 WebDAV 请求返回 `401`，只读账号列目录返回 `207`，两次 Range 均返回 `206` 和预期字节数。
 
 真实盘写入、拔盘、重挂、开机启动及 Infuse 播放仍待验证。写入验收需用户确认独立测试目录。
+
+## Phase 1 开机恢复
+
+已在部署主机的独立 Compose 项目验证启动脚本和三个 Compose 叠加配置。使用当前已验证的只读挂载时，容器获得只读 bind、OpenList 能初始化 `/LocalDisk`，Caddy socket 和样本共享可用。以不存在的设备及路径模拟缺盘，停止并重新启动同一测试项目后，容器无真实盘 bind，`/LocalDisk` 拒绝访问，`/Sample` 仍可列目录。`systemd-analyze verify` 已检查单元文件。正式安装、真实重启的挂载路径和物理缺盘开机待验。
