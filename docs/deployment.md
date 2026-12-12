@@ -145,4 +145,6 @@ sudo systemctl enable --now nido-disk-refresh.timer
 
 从早期版本升级时，安装后重启 `nido-boot.service` 一次，再启用刷新计时器。计时器每隔约 10 秒检查设备。接回原盘后，Nido 校验 UUID 和内核设备代次，使用 `ro,norecover` 挂载并确认保留 `nosymfollow`。绑定变化时只重建 OpenList，Tailscale Serve 和 Caddy 继续运行。出现错误或错盘时 `/LocalDisk` 保持离线。 [systemd 计时器](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html)
 
+OpenList 重建期间，正在进行的网页请求、WebDAV 访问和播放可能短暂中断。实物验证时，浏览器在恢复后提示重新登录。
+
 用 `systemctl status nido-boot.service`、`systemctl list-timers nido-disk-refresh.timer` 和 `journalctl -b -u nido-boot.service` 检查状态，再从 Tailscale 客户端验收网页、`/Sample` 和 `/LocalDisk`。做拔插验收时，先 `sudo systemctl stop nido-boot.service`，并用 `findmnt --mountpoint /mnt/nido/disk` 确认已卸载，再拔盘。缺盘时执行 `sudo systemctl start nido-boot.service`，等 `/Sample` 恢复后接回硬盘，观察计时器自动恢复。停止期间，计时器不会启动 Nido。回到手动模式时，先停用计时器和开机服务，再按原 Compose 启动步骤恢复。 [systemd 服务启动和关闭顺序](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) · [Compose 启动验证](https://docs.docker.com/reference/cli/docker/compose/up/)
