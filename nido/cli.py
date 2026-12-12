@@ -70,6 +70,7 @@ def parser():
     add_action(storage, "mount", "mount and publish a registered disk now", "disk.mount").add_argument("slot")
     add_action(storage, "unmount", "safely eject a disk while keeping its registration", "disk.unmount").add_argument("slot")
     add_action(storage, "forget", "safely unmount a disk and remove its registration", "disk.forget").add_argument("slot")
+    groups.add_parser("tui", help="open the terminal dashboard")
     return main
 
 
@@ -103,9 +104,16 @@ def print_data(action, data):
 
 def main(argv=None):
     arguments = vars(parser().parse_args(argv))
-    arguments.pop("group")
+    group = arguments.pop("group")
     output_json = arguments.pop("json")
     node = Node()
+    if group == "tui":
+        if output_json:
+            print("The terminal dashboard requires interactive output.", file=sys.stderr)
+            return 2
+        from nido.tui import run
+
+        return run(node)
     arguments.pop("operation")
     action = arguments.pop("action")
     result = execute(node, action, **arguments)

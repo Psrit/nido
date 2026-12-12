@@ -169,12 +169,13 @@ sudo /usr/bin/python3 -m nido disk unmount backup
 findmnt --mountpoint /mnt/nido-disks/backup
 ```
 
-### Nido 命令
+### Nido 命令与终端界面
 
 从可信的项目检出目录在 Linux 节点运行，以 `sudo` 获得本地管理权限。Python 3.11 或更新版本即可运行。
 
 ```sh
 sudo /usr/bin/python3 -m nido node init --project-dir "$PWD" --operator YOUR_LINUX_USER
+sudo /usr/bin/python3 -m nido tui
 ```
 
 初始化安装 systemd 单元和磁盘管理脚本，并启动 OpenList、Caddy 和刷新计时器。服务复用本地镜像，按上文的 Compose 安装说明预先准备镜像。使用预载镜像的节点可传入 `--offline --serve-image YOUR_LOCAL_CADDY_IMAGE`。用 `--no-start` 可仅安装配置和单元。旧节点从包含新版部署文件的同一项目目录运行 `node init --migrate-legacy`，将原盘以只读方式保留为 `disk`。迁移期间 OpenList 会短暂离线。已配置节点会保留其项目、镜像设置和磁盘登记。
@@ -193,4 +194,6 @@ sudo /usr/bin/python3 -m nido node init --project-dir "$PWD" --operator YOUR_LIN
 | `nido disk unmount SLOT` | 先撤下只读出口，再正常卸载宿主机挂载，保留登记。 |
 | `nido disk forget SLOT` | 安全卸载并删除该盘位登记。 |
 
-脚本可在子命令前加 `--json`。例如 `sudo /usr/bin/python3 -m nido --json disk list`，成功包含 `version`、`command`、`ok` 和 `data`，操作失败时退出码为 `1`，并在 `error` 中返回代码与消息。成功的退出码为 `0`，命令参数错误为 `2`。OpenList 的共享路径与媒体账号仍在 OpenList 中配置，命令退出后服务继续运行。
+脚本可在子命令前加 `--json`。例如 `sudo /usr/bin/python3 -m nido --json disk list`，成功包含 `version`、`command`、`ok` 和 `data`，操作失败时退出码为 `1`，并在 `error` 中返回代码与消息。成功的退出码为 `0`，命令参数错误为 `2`。OpenList 的共享路径与媒体账号仍在 OpenList 中配置，命令和 TUI 退出后服务继续运行。
+
+TUI 用方向键选择，`Tab` 切换磁盘和设备，`A` 登记，`M` 挂载，`U` 弹出，`F` 删除登记，`I` 初始化，`R` 刷新，`Q` 退出。输入时可按 `Esc` 取消，`Ctrl+U` 清空字段。
