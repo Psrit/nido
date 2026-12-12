@@ -17,7 +17,7 @@ Python 3.11 或更新版本可运行维护工具。通过 `uv` 从仓库根目�
 uv run --no-project python -m unittest discover -s tests
 ```
 
-需要在开发环境安装命令时，可用 `uv venv` 创建项目环境，再用 `uv pip install -e .` 安装。节点端的系统安装方式见[节点管理](deployment.md#nido-命令与终端界面)。
+需要在开发环境安装命令时，可用 `uv venv` 创建项目环境，再用 `uv pip install -e .` 安装。节点端的安装见[部署手册](deployment.md)，命令接口见[进阶部署](deployment-advanced.md#nido-命令与终端界面)。
 
 | 变更 | 验证方式 |
 | --- | --- |
@@ -41,7 +41,7 @@ uv run --no-project --with-requirements docs/requirements.txt sphinx-build -c do
 
 OpenList fork 的补丁从上游 v4.2.10 出发。`d6123e24` 修正完整读取和单段 Range 遇到暂时容量不足时的 HTTP 状态，`2896c0eb` 在阿里云盘代理驱动中按块释放上游读取名额。两者分别维护。更新上游基线时，检查同类机制是否已变更，按需移植补丁并重新跑回归。 [OpenList 补丁分支](https://github.com/Psrit/OpenList/tree/codex/nido-aliyun-infuse)
 
-Nido 的 `deploy/build-openlist-aliyun.sh` 固定 fork 提交、Go 版本和前端归档摘要。镜像构建及回退见[部署手册](deployment.md#构建阿里云盘续播补丁镜像)。
+Nido 的 `deploy/build-openlist-aliyun.sh` 固定 fork 提交、Go 版本和前端归档摘要。镜像构建及回退见[进阶部署](deployment-advanced.md#构建阿里云盘续播补丁镜像)。
 
 ## 当前基线与路线
 

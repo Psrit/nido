@@ -6,6 +6,7 @@ Nido 管理私人存储节点的部署和生命周期。OpenList 提供文件浏
 :hidden:
 
 docs/deployment
+docs/deployment-advanced
 docs/user-guide
 docs/development
 docs/project-status
@@ -15,7 +16,8 @@ AGENTS
 
 ## 配置与运行
 
-- [部署手册](docs/deployment.md) 安装隔离实例，建立私有入口，配置开机恢复、硬盘、网盘和镜像。
+- [部署手册](docs/deployment.md) 从空白 Linux 主机建立 WebDAV 节点，挂载和卸载本地盘与云盘。
+- [进阶部署](docs/deployment-advanced.md) 离线安装、镜像升级回退、旧版迁移和节点命令参考。
 - [使用指南](docs/user-guide.md) 接入播放器，管理磁盘，排查目录加载或播放问题。
 
 ## 开发与验收

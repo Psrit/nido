@@ -26,7 +26,7 @@ sudo /usr/bin/python3 -m nido disk list
 sudo /usr/bin/python3 -m nido tui
 ```
 
-安全拔盘前先停止该盘的播放与宿主机写入。用 `sudo /usr/bin/python3 -m nido disk unmount SLOT` 弹出该盘，确认 `findmnt --mountpoint /mnt/nido-disks/SLOT` 无输出后再拔盘。把 `SLOT` 换成实际盘位名。重新插入已登记的磁盘后，可用 `disk list` 确认自动上线。登记、手动挂载、JSON 接口及 TUI 键位见[节点管理](deployment.md#nido-命令与终端界面)。
+安全拔盘前先停止该盘的播放与宿主机写入。用 `sudo /usr/bin/python3 -m nido disk unmount SLOT` 弹出该盘，确认 `findmnt --mountpoint /mnt/nido-disks/SLOT` 无输出后再拔盘。把 `SLOT` 换成实际盘位名。重新插入已登记的磁盘后，可用 `disk list` 确认自动上线。首次登记和挂载见[部署手册](deployment.md#4-挂载和卸载本地硬盘)，JSON 接口及 TUI 键位见[进阶部署](deployment-advanced.md#nido-命令与终端界面)。
 
 ## 排查访问与播放问题
 
