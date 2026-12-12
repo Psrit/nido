@@ -6,4 +6,6 @@ Nido 是私人存储基础设施部署与生命周期管理项目。OpenList 提
 
 当前开发目标是用 ARM64 Linux 主机 验证 V0.1 部署。按 [部署手册](docs/deployment.md) 启动隔离实例，验收进度见 [项目状态](docs/project-status.md)，架构与后续路线见 [Phase 0 计划](docs/phase-0.md)。
 
+在 Linux 节点上可以用 Nido 命令初始化节点、登记磁盘、挂载或安全弹出。安装方式和 JSON 命令接口见 [节点管理](docs/deployment.md#nido-命令)。
+
 日常开发与集成在 `dev`，`main` 保留已固化的版本。具体提交与集成约定见 [AGENTS.md](AGENTS.md)。

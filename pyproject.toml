@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nido"
+version = "0.2.0"
+description = "Manage a Nido storage node"
+requires-python = ">=3.11"
+
+[project.scripts]
+nido = "nido.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["nido", "deploy"]

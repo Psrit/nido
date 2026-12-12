@@ -6,6 +6,8 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,11 +29,11 @@ class Disk:
         return Path("/dev/disk/by-uuid") / self.uuid
 
 
-def read_config(path):
+def parse_config(text, path):
     disks = []
     slots = set()
     uuids = set()
-    for number, line in enumerate(path.read_text().splitlines(), 1):
+    for number, line in enumerate(text.splitlines(), 1):
         fields = line.partition("#")[0].split()
         if not fields:
             continue
@@ -51,6 +53,42 @@ def read_config(path):
         uuids.add(uuid.lower())
         disks.append(Disk(slot, uuid, filesystem, mode))
     return disks
+
+
+def read_config(path):
+    return parse_config(path.read_text(), path)
+
+
+def write_config(path, disks):
+    text = "".join(f"{disk.slot} {disk.uuid} {disk.filesystem} {disk.mode}\n" for disk in disks)
+    replace_file(path, text)
+
+
+def replace_file(path, text, mode=0o600):
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    pending = Path(name)
+    try:
+        with os.fdopen(fd, "w") as file:
+            os.fchmod(file.fileno(), mode)
+            file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+@contextmanager
+def file_lock(path):
+    import fcntl
+
+    with path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def disk_lock(runtime):
+    return file_lock(runtime.parent / "disk-operation.lock")
 
 
 @dataclass(frozen=True)
@@ -93,7 +131,9 @@ def device_in_use(node):
 
 
 def run(*args, timeout=15):
-    subprocess.run(args, check=True, timeout=timeout)
+    result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or f"{args[0]} exited with status {result.returncode}")
 
 
 def unmount(path):
@@ -161,9 +201,7 @@ class Disks:
             for disk in disks:
                 secure_directory(self.exports / disk.slot, 0)
                 secure_directory(self.staging / disk.slot, 0o700)
-            self.config.write_text("".join(
-                f"{disk.slot} {disk.uuid} {disk.filesystem} {disk.mode}\n" for disk in disks
-            ))
+            write_config(self.config, disks)
         except (OSError, RuntimeError, subprocess.SubprocessError):
             if mount_at(self.exports):
                 unmount(self.exports)
@@ -187,14 +225,35 @@ class Disks:
         ):
             raise RuntimeError("Nido disk mount tree is unavailable")
 
-    def refresh(self):
+    def sync_config(self, desired):
+        active = read_config(self.config)
+        if active == desired:
+            return
+        retained = {disk.slot: disk for disk in desired}
+        for disk in active:
+            if retained.get(disk.slot) != disk:
+                self.remove_disk(disk)
+                for suffix in ("eject", "error"):
+                    (self.staging / f"{disk.slot}.{suffix}").unlink(missing_ok=True)
+        for disk in desired:
+            if disk not in active:
+                secure_directory(self.exports / disk.slot, 0)
+                secure_directory(self.staging / disk.slot, 0o700)
+        write_config(self.config, desired)
+
+    def refresh(self, config=None):
         self.verify_tree()
+        if config is not None:
+            self.sync_config(read_config(config))
         healthy = True
         for disk in read_config(self.config):
+            error = self.staging / f"{disk.slot}.error"
             try:
                 self.refresh_disk(disk)
+                error.unlink(missing_ok=True)
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 print(f"{disk.slot}: {exc}", file=sys.stderr)
+                replace_file(error, str(exc))
                 healthy = False
         return healthy
 
@@ -281,7 +340,7 @@ class Disks:
             unmount(host)
         tracked.unlink(missing_ok=True)
 
-    def eject(self, slot):
+    def eject(self, slot, *, announce=True):
         self.verify_tree()
         disk = next((disk for disk in read_config(self.config) if disk.slot == slot), None)
         if disk is None:
@@ -290,7 +349,9 @@ class Disks:
         if identity:
             (self.staging / f"{slot}.eject").write_text(identity[1])
         self.remove_disk(disk)
-        print(f"{slot}: safely unmounted")
+        (self.staging / f"{slot}.error").unlink(missing_ok=True)
+        if announce:
+            print(f"{slot}: safely unmounted")
 
     @staticmethod
     def valid_host(disk, mounted, node):
@@ -320,17 +381,14 @@ class Disks:
 
 
 def main():
-    import fcntl
-
     action, config, runtime, gid, *extra = sys.argv[1:]
     disks = Disks(Path(runtime), int(gid))
     try:
-        with (disks.runtime.parent / "disk-operation.lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with disk_lock(disks.runtime):
             if action == "start":
                 disks.start(Path(config))
             elif action == "refresh":
-                if not disks.refresh():
+                if not disks.refresh(Path(config)):
                     sys.exit(1)
             elif action == "stop":
                 disks.stop()

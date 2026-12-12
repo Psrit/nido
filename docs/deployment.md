@@ -151,7 +151,7 @@ OpenList 重建期间，正在进行的网页请求、WebDAV 访问和播放可�
 
 ### 多盘与热插拔
 
-多盘模式使用 Python 3、Linux 挂载传播和同一个刷新计时器。部署时先停止旧版 `nido-boot.service`，确认旧磁盘挂载已卸载。更新项目内的 Compose 文件，安装新的 `boot.sh`、`disks.py` 和 `nido-boot.service`，再把 `deploy/disks.conf.example` 复制到 `/etc/nido/disks.conf` 并填写实际配置。两个配置文件由 root 管理，建议权限为 `0600`。在 `boot.env` 里设置 `NIDO_DISKS_CONFIG=/etc/nido/disks.conf`，然后 `daemon-reload` 并启动服务和计时器。修改盘位配置前先停止服务。切换部署模式需要重建 OpenList 一次，之后插盘和逐盘卸载由宿主机处理。
+多盘模式使用 Python 3、Linux 挂载传播和同一个刷新计时器。新的部署和旧版迁移可用下文的 `nido node init`。手动安装时，先停止旧版服务并确认旧磁盘挂载已卸载，再更新项目内的 Compose 文件，安装新的 `boot.sh`、`disks.py` 和 `nido-boot.service`。把 `deploy/disks.conf.example` 复制到 `/etc/nido/disks.conf` 并填写实际配置。两个配置文件由 root 管理，建议权限为 `0600`。在 `boot.env` 里设置 `NIDO_DISKS_CONFIG=/etc/nido/disks.conf`，然后 `daemon-reload` 并启动服务和计时器。运行期间用命令管理盘位，计时器会读取登记变更。切换部署模式需要重建 OpenList 一次，之后插盘和逐盘卸载由宿主机处理。
 
 ```sh
 sudo install -m 0644 deploy/disks.py /opt/nido-boot/disks.py
@@ -165,6 +165,32 @@ sudo install -m 0600 deploy/disks.conf.example /etc/nido/disks.conf
 安全拔盘时先停止该盘上的宿主机写入和播放。运行下面的命令，把 `backup` 换成所需盘位。命令成功后确认 `findmnt` 无输出，再物理拔盘。计时器会在同一设备连接期间保持盘位离线，重新插入后自动接回。服务停止或重新启动会清除本次弹出状态。
 
 ```sh
-sudo /usr/bin/python3 /opt/nido-boot/disks.py eject /etc/nido/disks.conf /run/nido-boot/disks 0 backup
+sudo /usr/bin/python3 -m nido disk unmount backup
 findmnt --mountpoint /mnt/nido-disks/backup
 ```
+
+### Nido 命令
+
+从可信的项目检出目录在 Linux 节点运行，以 `sudo` 获得本地管理权限。Python 3.11 或更新版本即可运行。
+
+```sh
+sudo /usr/bin/python3 -m nido node init --project-dir "$PWD" --operator YOUR_LINUX_USER
+```
+
+初始化安装 systemd 单元和磁盘管理脚本，并启动 OpenList、Caddy 和刷新计时器。服务复用本地镜像，按上文的 Compose 安装说明预先准备镜像。使用预载镜像的节点可传入 `--offline --serve-image YOUR_LOCAL_CADDY_IMAGE`。用 `--no-start` 可仅安装配置和单元。旧节点从包含新版部署文件的同一项目目录运行 `node init --migrate-legacy`，将原盘以只读方式保留为 `disk`。迁移期间 OpenList 会短暂离线。已配置节点会保留其项目、镜像设置和磁盘登记。
+
+需要独立的 `nido` 可执行文件时，可以用 `uv pip install --python /opt/nido-cli/bin/python .` 安装到已创建的 root 管理虚拟环境，随后运行 `sudo /opt/nido-cli/bin/nido`。
+
+命令均面向本地 Linux 节点。零块、一块和多块盘采用相同接口。
+
+| 命令 | 行为 |
+| --- | --- |
+| `nido node status` | 查看部署、开机服务和计时器状态。 |
+| `nido disk scan` | 显示 ext4 或 NTFS 设备的 UUID、容量与现有挂载点。 |
+| `nido disk register SLOT UUID FILESYSTEM [--mode MODE]` | 保存盘位，模式可选 `ro` 或 `rw`，默认只读。已连接且空闲的设备由计时器挂载。 |
+| `nido disk list` | 逐盘显示设备、宿主机挂载、OpenList 只读出口和最近错误。 |
+| `nido disk mount SLOT` | 立即挂载指定盘并发布只读出口，也可撤销本次弹出。 |
+| `nido disk unmount SLOT` | 先撤下只读出口，再正常卸载宿主机挂载，保留登记。 |
+| `nido disk forget SLOT` | 安全卸载并删除该盘位登记。 |
+
+脚本可在子命令前加 `--json`。例如 `sudo /usr/bin/python3 -m nido --json disk list`，成功包含 `version`、`command`、`ok` 和 `data`，操作失败时退出码为 `1`，并在 `error` 中返回代码与消息。成功的退出码为 `0`，命令参数错误为 `2`。OpenList 的共享路径与媒体账号仍在 OpenList 中配置，命令退出后服务继续运行。
