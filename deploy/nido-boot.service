@@ -1,5 +1,5 @@
 [Unit]
-Description=Start Nido with an optional read-only local disk
+Description=Start Nido and manage local disk access
 Requires=docker.service
 Wants=tailscaled.service
 After=docker.service tailscaled.service local-fs.target
@@ -8,6 +8,7 @@ After=docker.service tailscaled.service local-fs.target
 Type=oneshot
 RemainAfterExit=yes
 RuntimeDirectory=nido-boot
+RuntimeDirectoryPreserve=yes
 EnvironmentFile=/etc/nido/boot.env
 ExecStart=/bin/sh /opt/nido-boot/boot.sh start
 ExecReload=/bin/sh /opt/nido-boot/boot.sh refresh

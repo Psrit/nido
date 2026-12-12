@@ -1,5 +1,5 @@
 [Unit]
-Description=Check for a reattached Nido disk
+Description=Check for local disk changes
 
 [Timer]
 OnActiveSec=10s

@@ -2,17 +2,20 @@
 set -eu
 
 : "${NIDO_RUN_USER:?}" "${NIDO_PROJECT_DIR:?}" "${NIDO_PROJECT_NAME:?}"
-: "${NIDO_LOCALDISK_MOUNT:?}" "${NIDO_LOCALDISK_UUID:?}"
-
 uid=$(id -u "$NIDO_RUN_USER")
 gid=$(id -g "$NIDO_RUN_USER")
 disk_identity=
-identity_check=$(realpath -- "$(dirname -- "$0")/localdisk-identity.sh")
+script_dir=$(realpath -- "$(dirname -- "$0")")
+identity_check=$script_dir/localdisk-identity.sh
 state_dir=${RUNTIME_DIRECTORY:-/run/nido-boot}
 mount_record=$state_dir/mount-id
 known_disk=$state_dir/known-attachment
 active_disk=$state_dir/active-attachment
-device=/dev/disk/by-uuid/$NIDO_LOCALDISK_UUID
+disk_config=${NIDO_DISKS_CONFIG:-}
+if [ -z "$disk_config" ]; then
+    : "${NIDO_LOCALDISK_MOUNT:?}" "${NIDO_LOCALDISK_UUID:?}"
+    device=/dev/disk/by-uuid/$NIDO_LOCALDISK_UUID
+fi
 cd "$NIDO_PROJECT_DIR"
 
 as_operator() {
@@ -24,7 +27,9 @@ as_operator() {
 }
 
 compose() {
-    if [ -n "$disk_identity" ]; then
+    if [ -n "$disk_config" ]; then
+        set -- -f deploy/compose.disks.yaml "$@"
+    elif [ -n "$disk_identity" ]; then
         set -- -f deploy/compose.localdisk.yaml "$@"
     fi
     set -- -f deploy/compose.serve.yaml "$@"
@@ -34,7 +39,8 @@ compose() {
     as_operator env \
         NIDO_SERVE_UID="$uid" NIDO_SERVE_GID="$gid" \
         NIDO_SERVE_IMAGE="${NIDO_SERVE_IMAGE:-}" \
-        NIDO_LOCALDISK_MOUNT="$NIDO_LOCALDISK_MOUNT" NIDO_LOCALDISK_IDENTITY="$disk_identity" \
+        NIDO_LOCALDISK_MOUNT="${NIDO_LOCALDISK_MOUNT:-}" NIDO_LOCALDISK_IDENTITY="$disk_identity" \
+        NIDO_DISK_EXPORTS="$state_dir/disks/exports" \
         docker --host unix:///run/docker.sock compose --project-name "$NIDO_PROJECT_NAME" \
         -f deploy/compose.yaml "$@"
 }
@@ -116,6 +122,29 @@ apply_attachment() {
         echo 'LocalDisk remains offline; the owned mount is still busy.' >&2
     fi
 }
+
+if [ -n "$disk_config" ]; then
+    disks() {
+        /usr/bin/python3 "$script_dir/disks.py" "$1" "$disk_config" "$state_dir/disks" "$gid"
+    }
+    case "${1:-}" in
+        start)
+            as_operator install -d -m 700 deploy/serve-run
+            disks start
+            if ! start_stack; then
+                compose stop -t 15 serve-proxy openlist && disks stop
+                exit 1
+            fi
+            ;;
+        refresh) disks refresh ;;
+        stop)
+            compose stop -t 15 serve-proxy openlist
+            disks stop
+            ;;
+        *) exit 2 ;;
+    esac
+    exit
+fi
 
 case "${1:-}" in
     start)

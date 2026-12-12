@@ -1,0 +1,4 @@
+# Slot name   Filesystem UUID    Filesystem   Host mode (ro or rw)
+# The slot "disk" preserves the existing OpenList root /run/nido-localdisk/disk.
+# disk        YOUR_NTFS_UUID     ntfs         ro
+# backup      YOUR_EXT4_UUID     ext4         rw

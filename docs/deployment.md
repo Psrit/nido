@@ -148,3 +148,23 @@ sudo systemctl enable --now nido-disk-refresh.timer
 OpenList 重建期间，正在进行的网页请求、WebDAV 访问和播放可能短暂中断。实物验证时，浏览器在恢复后提示重新登录。
 
 用 `systemctl status nido-boot.service`、`systemctl list-timers nido-disk-refresh.timer` 和 `journalctl -b -u nido-boot.service` 检查状态，再从 Tailscale 客户端验收网页、`/Sample` 和 `/LocalDisk`。做拔插验收时，先 `sudo systemctl stop nido-boot.service`，并用 `findmnt --mountpoint /mnt/nido/disk` 确认已卸载，再拔盘。缺盘时执行 `sudo systemctl start nido-boot.service`，等 `/Sample` 恢复后接回硬盘，观察计时器自动恢复。停止期间，计时器不会启动 Nido。回到手动模式时，先停用计时器和开机服务，再按原 Compose 启动步骤恢复。 [systemd 服务启动和关闭顺序](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) · [Compose 启动验证](https://docs.docker.com/reference/cli/docker/compose/up/)
+
+### 多盘与热插拔
+
+多盘模式使用 Python 3、Linux 挂载传播和同一个刷新计时器。部署时先停止旧版 `nido-boot.service`，确认旧磁盘挂载已卸载。更新项目内的 Compose 文件，安装新的 `boot.sh`、`disks.py` 和 `nido-boot.service`，再把 `deploy/disks.conf.example` 复制到 `/etc/nido/disks.conf` 并填写实际配置。两个配置文件由 root 管理，建议权限为 `0600`。在 `boot.env` 里设置 `NIDO_DISKS_CONFIG=/etc/nido/disks.conf`，然后 `daemon-reload` 并启动服务和计时器。修改盘位配置前先停止服务。切换部署模式需要重建 OpenList 一次，之后插盘和逐盘卸载由宿主机处理。
+
+```sh
+sudo install -m 0644 deploy/disks.py /opt/nido-boot/disks.py
+sudo install -m 0600 deploy/disks.conf.example /etc/nido/disks.conf
+```
+
+每行填写四列，依次是盘位名、文件系统 UUID、文件系统类型（`ntfs` 或 `ext4`）和宿主机挂载模式（`ro` 或 `rw`）。先用 `ro` 接入真实盘，再为获准写入的盘位设置 `rw`。宿主机路径为 `/mnt/nido-disks/<盘位>`。挂载为 `rw` 仍遵循宿主机的文件权限。已由其他工具挂载的磁盘应先从对应工具正常卸载，再交给 Nido 管理。
+
+在 OpenList 为每块盘添加独立的本地存储，根目录填写 `/run/nido-localdisk/<盘位>`，关闭缓存（缓存过期设为 `0`）、目录大小统计和索引。沿用盘位名 `disk` 可保留原来的 `/LocalDisk` 根目录和账号配置。缺盘时该盘位无法列出文件。OpenList 只收到逐盘准备完成的只读挂载，保留 `nosymfollow`。 [OpenList 通用存储设置](https://openlistteam.github.io/OpenList-Docs/guide/drivers/common) · [Linux 挂载传播](https://docs.kernel.org/filesystems/sharedsubtree.html)
+
+安全拔盘时先停止该盘上的宿主机写入和播放。运行下面的命令，把 `backup` 换成所需盘位。命令成功后确认 `findmnt` 无输出，再物理拔盘。计时器会在同一设备连接期间保持盘位离线，重新插入后自动接回。服务停止或重新启动会清除本次弹出状态。
+
+```sh
+sudo /usr/bin/python3 /opt/nido-boot/disks.py eject /etc/nido/disks.conf /run/nido-boot/disks 0 backup
+findmnt --mountpoint /mnt/nido-disks/backup
+```

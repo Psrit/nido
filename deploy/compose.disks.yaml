@@ -1,0 +1,10 @@
+services:
+  openlist:
+    volumes:
+      - type: bind
+        source: ${NIDO_DISK_EXPORTS:?initialize the disk exports before starting}
+        target: /run/nido-localdisk
+        read_only: true
+        bind:
+          create_host_path: false
+          propagation: rslave
