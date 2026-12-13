@@ -22,6 +22,10 @@ COMMANDS = {
     "share.sync": "sync_share",
     "share.mode": "share_mode",
     "share.remove": "remove_share",
+    "share.sources": "share_sources",
+    "share.browse": "browse_share_source",
+    "share.allow-root": "allow_share_root",
+    "share.revoke-root": "revoke_share_root",
 }
 
 
@@ -80,20 +84,31 @@ def parser():
     disk_mode.add_argument("slot")
     disk_mode.add_argument("mode", choices=("ro", "rw"))
 
-    share = groups.add_parser("share", help="manage OpenList shares backed by disk slots")
+    share = groups.add_parser("share", help="manage OpenList shares from disks and authorized local directories")
     sharing = share.add_subparsers(required=True, dest="operation")
     add_action(sharing, "list", "list registered shares and their published state", "share.list")
-    add = add_action(sharing, "add", "publish a disk directory and create its OpenList entry", "share.add")
+    add = add_action(sharing, "add", "publish a directory and create its OpenList entry", "share.add")
     add.add_argument("name")
-    add.add_argument("slot")
-    add.add_argument("directory", help="relative directory on the disk, or '.' for the root")
+    add.add_argument("slot", metavar="ROOT", help="disk slot or authorized local source name")
+    add.add_argument("directory", help="relative directory, or '.' for the selected root")
     add.add_argument("mount_path", help="OpenList path, for example /Backup")
     add.add_argument("--mode", default="ro", choices=("ro", "rw"), help="container access mode (default ro)")
+    add.add_argument("--source", choices=("disk", "local"), default="disk")
     add_action(sharing, "sync", "retry publishing a registered share and its OpenList entry", "share.sync").add_argument("name")
     share_mode = add_action(sharing, "mode", "change the share's container access mode", "share.mode")
     share_mode.add_argument("name")
     share_mode.add_argument("mode", choices=("ro", "rw"))
     add_action(sharing, "remove", "remove the share and its OpenList entry", "share.remove").add_argument("name")
+    add_action(sharing, "sources", "list mounted disks and authorized local directories", "share.sources")
+    browse = add_action(sharing, "browse", "list directories below a share source", "share.browse")
+    browse.add_argument("source", choices=("disk", "local"))
+    browse.add_argument("root")
+    browse.add_argument("directory", default=".", nargs="?")
+    allow = add_action(sharing, "allow-root", "authorize an existing local data directory", "share.allow-root")
+    allow.add_argument("name")
+    allow.add_argument("path")
+    allow.add_argument("--mode", choices=("ro", "rw"), default="ro", help="maximum share access (default ro)")
+    add_action(sharing, "revoke-root", "withdraw a local source and its exports", "share.revoke-root").add_argument("name")
     groups.add_parser("tui", help="open the terminal dashboard")
     return main
 
@@ -108,11 +123,22 @@ def disk_row(disk):
 
 def share_row(share):
     state = "needs sync" if share["pending"] else "published" if share["published"] else "offline"
-    source = share["slot"] + ":" + share["directory"]
+    source = (share.get("local_path") or share["slot"]) + ":" + share["directory"]
     return f"{share['name']:<14} {source:<20} {share['mount_path']:<16} {share['mode']:<4} {state}"
 
 
 def print_data(action, data):
+    if action == "share.sources":
+        for entry in data:
+            state = entry["mode"] if entry["online"] else "offline"
+            print(f"{entry['source']:<6} {entry['name']:<16} {state:<7} {entry['path']}")
+        if not data:
+            print("No share sources available.")
+        return
+    if action == "share.browse":
+        for child in data:
+            print(child)
+        return
     if action == "share.list":
         if not data:
             print("No shares registered.")

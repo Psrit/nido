@@ -257,7 +257,7 @@ TUI 用方向键选择，`Tab` 在盘位、设备和共享之间切换。磁盘�
 
 ### 管理磁盘上的 OpenList 共享
 
-共享按磁盘盘位和盘内相对路径登记。每个共享有自己的 OpenList 路径和挂载模式。共享默认只读，要开放读写时，盘位也必须以 `rw` 挂载，并允许 OpenList 的 Linux 用户访问对应目录。已存在的整盘只读出口仍可沿用。
+共享可来自已挂载的磁盘，也可来自节点管理员显式授权的本机目录。每个共享有自己的 OpenList 路径和挂载模式。共享默认只读，要开放读写时，来源必须允许读写，底层文件系统也必须以 `rw` 挂载，并允许 OpenList 的 Linux 用户访问对应目录。已存在的整盘只读出口仍可沿用。
 
 升级现有节点时，从包含新版部署文件的节点项目目录执行 `sudo /usr/bin/python3 -m nido node init --no-start` 更新启动脚本，再安排一次 `sudo systemctl restart nido-boot.service`。重启会中断正在运行的播放和传输。新节点初始化时会自动安装共享的 Compose 配置。手动运行 Compose 时，在多盘配置上追加 `deploy/compose.shares.yaml`，并设置 `NIDO_SHARE_EXPORTS` 指向该节点的 `disks/shares` 运行目录。
 
@@ -276,7 +276,21 @@ sudo /usr/bin/python3 -m nido share mode backup ro
 
 用 `nido share remove NAME` 移除 Nido 登记和对应 OpenList 条目，保留盘上的文件。如果 OpenList 删除失败，共享保持离线，恢复 API 后可重试移除。盘位仍有共享时，需要先处理共享才能删除盘位登记。
 
-在 TUI 的共享页按 `A` 添加，选择已挂载盘位并填写相对目录、OpenList 路径和模式。可用 `.` 共享整盘。`E` 改模式，`S` 重试同步 OpenList，`F` 移除共享。节点拒绝越出盘位的目录、符号链接和挂载边界，磁盘离线或目录不合规时共享不可访问。
+节点管理员可以通过 CLI 授权或撤销本机目录。例如，授权已存在的专用目录 `/srv/backups`：
+
+```sh
+sudo nido share allow-root backups /srv/backups --mode rw
+sudo nido share sources
+sudo nido share browse local backups
+sudo nido share add backup backups laptop /Backup/Laptop --source local --mode rw
+sudo nido share revoke-root backups
+```
+
+`allow-root` 只登记可选范围，不会创建 OpenList 共享。默认最大权限为只读。上例的 `laptop` 必须是现有子目录。撤销权限时，Nido 先撤下该来源的共享出口，保留共享登记和文件。如果有文件仍在使用，撤销命令会报忙，关闭文件后可重试。授权目录被替换后，共享保持离线，管理员可以重新核对并授权同一路径。目录浏览和发布均拒绝符号链接、上级路径和来源下的额外挂载点。
+
+在 TUI 的共享页按 `A` 打开目录浏览器。方向键移动，回车进入目录，左键返回，空格选中高亮目录。也可以进入目录后选「Select this folder」来共享整个当前目录。浏览器列出已挂载盘位和授权的本机目录。选好目录后输入共享 ID 和 OpenList 路径，再用单选菜单选择读写模式。
+
+共享 ID 用于 Nido 管理，例如 `backup-laptop`。它以小写字母开头，最多 32 个字符，其余可用小写字母、数字和连字符。OpenList 路径是客户端看到的位置，例如 `/Backup/Laptop`。这里的斜杠用于分隔层级。路径需要以单个斜杠开头，不能有空段、`.`、`..`、反斜杠或 `%?#`。`E` 改模式，`S` 重试同步 OpenList，`F` 移除共享。
 
 ## 接入互联网网盘
 

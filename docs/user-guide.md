@@ -28,7 +28,7 @@ sudo /usr/bin/python3 -m nido tui
 
 安全拔盘前先停止该盘的播放与宿主机写入。用 `sudo /usr/bin/python3 -m nido disk unmount SLOT` 弹出该盘，确认 `findmnt --mountpoint /mnt/nido-disks/SLOT` 无输出后再拔盘。把 `SLOT` 换成实际盘位名。重新插入已登记的磁盘后，可用 `disk list` 确认自动上线。首次登记和挂载见[部署手册](deployment.md#4-挂载和卸载本地硬盘)，JSON 接口及 TUI 键位见[进阶部署](deployment-advanced.md#nido-命令与终端界面)。
 
-用 TUI 的 `Tab` 打开「Shared directories」，可以从已挂载盘位选取目录并设置自己的 OpenList 路径和权限。比如同一块盘的 `Movies` 可发布为只读 `/Media`，`Backups` 可发布为读写 `/Backup`。首次配置见[管理磁盘上的 OpenList 共享](deployment-advanced.md#管理磁盘上的-openlist-共享)。
+用 TUI 的 `Tab` 打开「Shared directories」，按 `A` 从目录浏览器选取已挂载盘位或管理员已授权的本机目录。比如同一块盘的 `Movies` 可发布为只读 `/Media`，`Backups` 可发布为读写 `/Backup`。首次配置和目录授权命令见[管理磁盘上的 OpenList 共享](deployment-advanced.md#管理磁盘上的-openlist-共享)。
 
 ## 排查访问与播放问题
 

@@ -5,6 +5,7 @@ import sys
 import textwrap
 from pathlib import Path
 
+from deploy.disks import validate_mount_path, validate_name
 from nido.cli import disk_row, execute, share_row
 
 REFRESH_INTERVAL_MS = 2000
@@ -22,6 +23,7 @@ class Dashboard:
         self.message = ""
         self.view = "disks"
         self.selected = 0
+        self.accent = 0
 
     def call(self, action, **kwargs):
         result = execute(self.node, action, **kwargs)
@@ -68,7 +70,7 @@ class Dashboard:
         if self.view == "devices":
             self.write(4, f"{'DEVICE':<17} {'FILESYSTEM':<11} {'UUID':<36} STATE", self.keys.A_DIM)
         elif self.view == "shares":
-            self.write(4, f"{'SHARE':<14} {'DISK:DIRECTORY':<20} {'OPENLIST PATH':<16} {'MODE':<4} STATE", self.keys.A_DIM)
+            self.write(4, f"{'SHARE':<14} {'SOURCE DIRECTORY':<20} {'OPENLIST PATH':<16} {'MODE':<4} STATE", self.keys.A_DIM)
         else:
             self.write(4, f"{'SLOT':<14} {'DEVICE':<9} {'HOST':<8} {'OPENLIST':<10} STATUS", self.keys.A_DIM)
         visible = max(0, height - 10)
@@ -147,33 +149,132 @@ class Dashboard:
             self.view = "disks"
 
     def add_share(self):
-        slots = [disk["slot"] for disk in self.call("disk.list") or [] if disk["exported"]]
-        if not slots:
-            self.message = "Mount a disk from Disk slots before adding a share."
+        selection = self.choose_directory()
+        if selection is None:
             return
-        slot = self.ask("Mounted slot (" + ", ".join(slots) + ")", slots[0] if len(slots) == 1 else "")
-        if slot is None:
+        entry, directory = selection
+        name = self.validated_prompt("Share ID (example: backup)", validate_name)
+        if name is None:
             return
-        if slot not in slots:
-            self.message = "Choose a mounted disk slot."
+        path = self.validated_prompt("OpenList path (Ctrl+U clears)", validate_mount_path, "/" + name)
+        if path is None:
             return
-        values = {"slot": slot}
-        for field, label, default in (
-            ("name", "Share name", ""), ("directory", "Disk-relative directory", "."),
-            ("mount_path", "OpenList path", ""), ("mode", "Share mode (ro/rw)", "ro"),
-        ):
-            value = self.ask(label, default)
-            if not value:
-                return
-            values[field] = value
-        if self.call("share.add", **values):
-            self.message = f"Published {values['mount_path']} in OpenList."
+        mode = self.choose_mode("Share access", "ro", writable=entry["mode"] == "rw")
+        if mode is not None and self.call("share.add", name=name, slot=entry["name"], source=entry["source"],
+                                          expected_path=entry["path"],
+                                          directory=directory, mount_path=path, mode=mode):
+            self.message = f"Published {path} in OpenList."
+
+    def validated_prompt(self, title, validate, default=""):
+        value = default
+        while True:
+            value = self.ask(title, value)
+            if value is None:
+                return None
+            try:
+                validate(value)
+            except ValueError as exc:
+                self.message = str(exc)
+                self.draw()
+            else:
+                self.message = ""
+                return value
+
+    def modal_rows(self, title, context, rows, help_text, *, selected=0, radio=False, detail=""):
+        self.screen.timeout(-1)
+        try:
+            while True:
+                height, _ = self.screen.getmaxyx()
+                self.screen.erase()
+                self.write(0, " Nido  /  " + title, self.keys.A_BOLD | self.accent)
+                self.write(2, " " + context, self.keys.A_DIM)
+                visible = max(1, height - 8)
+                start = max(0, selected - visible + 1)
+                for index in range(start, min(start + visible, len(rows))):
+                    active = index == selected
+                    mark = "(●) " if active else "( ) "
+                    label = mark + rows[index] if radio else rows[index]
+                    self.write(4 + index - start, " " + label, self.keys.A_REVERSE if active else 0)
+                self.write(height - 3, " " + detail, self.keys.A_DIM)
+                self.write(height - 2, " " + help_text, self.keys.A_DIM)
+                self.screen.refresh()
+                key = self.screen.get_wch()
+                if key in (self.keys.KEY_UP, self.keys.KEY_DOWN):
+                    delta = 1 if key == self.keys.KEY_DOWN else -1
+                    selected = max(0, min(len(rows) - 1, selected + delta))
+                elif key in ("\n", "\r", self.keys.KEY_ENTER, self.keys.KEY_LEFT,
+                             self.keys.KEY_RIGHT, " ", "\x1b"):
+                    return key, selected
+        finally:
+            self.screen.timeout(REFRESH_INTERVAL_MS)
+
+    def choose_directory(self):
+        sources = self.call("share.sources")
+        if sources is None:
+            return None
+        sources = [entry for entry in sources if entry["online"]]
+        if not sources:
+            self.message = "Mount a disk or authorize a local directory with nido share allow-root."
+            return None
+        labels = [
+            ("Disk  " if entry["source"] == "disk" else "Local ") + entry["path"] + f"  [{entry['mode']}]"
+            for entry in sources
+        ]
+        root_index = 0
+        parts = []
+        entry = None
+        while True:
+            if entry is None:
+                key, root_index = self.modal_rows("Choose a folder", "Mounted disks and authorized local directories",
+                                                  labels, "↑/↓ Move   Enter Open   Space Select   Esc Cancel",
+                                                  selected=root_index)
+                if key == "\x1b" or key == self.keys.KEY_LEFT:
+                    return None
+                entry = sources[root_index]
+                if key == " ":
+                    return entry, "."
+                continue
+            directory = "/".join(parts) or "."
+            children = self.call("share.browse", source=entry["source"], root=entry["name"],
+                                 directory=directory, expected_path=entry["path"])
+            if children is None:
+                return None
+            context = str(Path(entry["path"]).joinpath(*parts))
+            key, selected = self.modal_rows("Choose a folder", context,
+                                             ["Select this folder", *("▸ " + child for child in children)],
+                                             "↑/↓ Move   Enter Open   Space Select   ← Back   Esc Cancel")
+            if key == "\x1b":
+                return None
+            if key == self.keys.KEY_LEFT:
+                if parts:
+                    parts.pop()
+                else:
+                    entry = None
+                continue
+            if selected == 0:
+                return entry, directory
+            child = children[selected - 1]
+            if key == " ":
+                return entry, "/".join([*parts, child])
+            parts.append(child)
+
+    def choose_mode(self, title, current, *, writable=True):
+        modes = ("ro", "rw") if writable else ("ro",)
+        labels = ["Read-only (ro)", "Read-write (rw)"][:len(modes)]
+        detail = "" if writable else "Read-write is unavailable for this source."
+        key, selected = self.modal_rows(title, "Select one access mode", labels,
+                                         "↑/↓ Move   Enter Select   Esc Cancel",
+                                         selected=modes.index(current) if current in modes else 0,
+                                         radio=True, detail=detail)
+        if key in ("\n", "\r", self.keys.KEY_ENTER, " "):
+            return modes[selected]
+        return None
 
     def manage_share(self, key):
         row = self.rows[self.selected]
         name = row["name"]
         if key == "e":
-            mode = self.ask("Share mode (ro/rw)", row["mode"])
+            mode = self.choose_mode("Share access", row["mode"])
             if mode is not None and self.call("share.mode", name=name, mode=mode):
                 self.message = f"Share {name} set to {mode}."
         elif key == "s" and self.call("share.sync", name=name):
@@ -230,7 +331,7 @@ class Dashboard:
             self.manage_share(key)
         elif self.view == "disks" and self.rows and key == "e":
             row = self.rows[self.selected]
-            mode = self.ask("Host mode after safe remount (ro/rw)", row["mode"])
+            mode = self.choose_mode("Host mode after safe remount", row["mode"])
             if mode is not None and self.call("disk.mode", slot=row["slot"], mode=mode):
                 self.message = f"Host mode for {row['slot']} set to {mode}."
             self.refresh()
@@ -274,7 +375,15 @@ def run(node):
             curses.curs_set(0)
         except curses.error:
             pass
-        Dashboard(screen, curses, node).loop()
+        dashboard = Dashboard(screen, curses, node)
+        if curses.has_colors():
+            try:
+                curses.use_default_colors()
+                curses.init_pair(1, curses.COLOR_CYAN, -1)
+                dashboard.accent = curses.color_pair(1)
+            except curses.error:
+                pass
+        dashboard.loop()
 
     try:
         curses.wrapper(start)

@@ -23,6 +23,7 @@ class ShareTests(unittest.TestCase):
                       disks.Share("backup", "disk", "user backups", "/Backup", "rw")]
             disks.write_shares(config, shares)
             self.assertEqual(disks.read_shares(config), shares)
+            self.assertNotIn("local_path", json.loads(config.read_text())[0])
             disks.write_shares(config, [*shares, disks.Share("nested", "disk", ".", "/Media/More")])
             with self.assertRaisesRegex(ValueError, "overlapping"):
                 disks.read_shares(config)
@@ -62,12 +63,26 @@ class ShareTests(unittest.TestCase):
             self.assertEqual(disks.read_config(config), original)
 
     def test_cli_and_tui_submit_the_same_share_fields(self):
-        parsed = vars(parser().parse_args(["share", "add", "backup", "disk", "backups", "/Backup", "--mode", "rw"]))
+        parsed = vars(parser().parse_args(
+            ["share", "add", "backup", "data", "backups", "/Backup", "--source", "local", "--mode", "rw"]
+        ))
         self.assertEqual(parsed["action"], "share.add")
-        expected = {key: parsed[key] for key in ("name", "slot", "directory", "mount_path", "mode")}
+        expected = {key: parsed[key] for key in ("name", "slot", "directory", "mount_path", "mode", "source")}
+        expected["expected_path"] = "/srv/data"
         dashboard = Dashboard(Mock(), Mock(), Mock())
         dashboard.view = "shares"
-        dashboard.call = Mock(side_effect=[[{"slot": "disk", "exported": True}], {"published": True}])
-        dashboard.ask = Mock(side_effect=["disk", "backup", "backups", "/Backup", "rw"])
+        sources = [
+            {"name": "disk", "source": "disk", "path": "/mnt/nido-disks/disk", "mode": "ro", "online": True},
+            {"name": "data", "source": "local", "path": "/srv/data", "mode": "rw", "online": True},
+        ]
+        dashboard.call = Mock(side_effect=[sources, ["backups"], {"published": True}])
+        dashboard.modal_rows = Mock(side_effect=[("\n", 1), (" ", 1), ("\n", 1)])
+        dashboard.ask = Mock(side_effect=["bad/id", "backup", "/Bad//Path", "/Backup"])
+        dashboard.draw = Mock()
         dashboard.add_share()
-        self.assertEqual(dashboard.call.call_args_list, [call("disk.list"), call("share.add", **expected)])
+        self.assertEqual(dashboard.call.call_args_list, [
+            call("share.sources"),
+            call("share.browse", source="local", root="data", directory=".", expected_path="/srv/data"),
+            call("share.add", **expected),
+        ])
+        self.assertEqual(dashboard.draw.call_count, 2)

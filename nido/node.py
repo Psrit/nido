@@ -249,7 +249,8 @@ class Node:
         with self.lock():
             path = self.configuration()
             disk = self.select(disks.read_config(path), slot)
-            if any(share.slot == slot for share in disks.read_shares(path.with_name("shares.json"))):
+            if any(share.slot == slot and not share.local_path
+                   for share in disks.read_shares(path.with_name("shares.json"))):
                 raise CommandError("Remove this disk's shares before forgetting its registration.", "in_use")
             self.eject_active(slot)
             lines = path.read_text().splitlines(keepends=True)
@@ -268,7 +269,7 @@ class Node:
             disk = self.select(registered, slot)
             if disk.mode == mode:
                 return self.disk_status(disk)
-            if mode == "ro" and any(s.slot == slot and s.mode == "rw"
+            if mode == "ro" and any(s.slot == slot and s.mode == "rw" and not s.local_path
                                     for s in disks.read_shares(path.with_name("shares.json"))):
                 raise CommandError("Change this disk's read-write shares to read-only first.", "in_use")
             active = self.disk_status(disk)["host_mounted"]
@@ -319,7 +320,84 @@ class Node:
     def share_context(self):
         config = self.configuration()
         path = config.with_name("shares.json")
-        return disks.Disks(self.runtime, 0, path), disks.read_config(config), disks.read_shares(path)
+        registered = {disk.slot: disk for disk in disks.read_config(config)}
+        return disks.Disks(self.runtime, 0, path), registered, disks.read_shares(path)
+
+    def allow_share_root(self, name, path, mode="ro"):
+        require_linux(root=True)
+        with self.lock():
+            backend, _, shares = self.share_context()
+            roots = disks.read_local_roots(backend.roots_config)
+            if (name in roots and roots[name].path != path or
+                    any(share.slot == name and share.local_path and share.local_path != path for share in shares)):
+                raise CommandError("The local source name already refers to another path.", "conflict")
+            root = disks.LocalRoot(name, path, mode, *disks.local_root_identity(path))
+            affected = [share for share in shares if share.slot == name and share.local_path == path]
+            if mode == "ro" and any(share.mode == "rw" for share in affected):
+                raise CommandError("Change the local source's read-write shares to read-only first.", "in_use")
+            if roots.get(name) != root:
+                for share in affected:
+                    backend.unpublish_share(share)
+                roots[name] = root
+                disks.write_local_roots(backend.roots_config, roots)
+            return {"name": name, "path": path, "mode": mode}
+
+    def revoke_share_root(self, name):
+        require_linux(root=True)
+        with self.lock():
+            backend, _, shares = self.share_context()
+            roots = disks.read_local_roots(backend.roots_config)
+            if name not in roots:
+                raise CommandError(f"Unknown local source {name}.", "not_found")
+            for share in shares:
+                if share.slot == name and share.local_path:
+                    backend.unpublish_share(share)
+            root = roots.pop(name)
+            disks.write_local_roots(backend.roots_config, roots)
+            return {"name": root.name, "path": root.path, "authorized": False}
+
+    def share_sources(self):
+        require_linux(root=True)
+        with self.lock():
+            backend, registered, _ = self.share_context()
+            entries = []
+            for disk in registered.values():
+                if self.disk_status(disk)["exported"]:
+                    entries.append({"source": "disk", "name": disk.slot, "path": str(disks.HOST_ROOT / disk.slot),
+                                    "mode": disk.mode, "online": True})
+            for root in disks.read_local_roots(backend.roots_config).values():
+                online, mode = False, root.mode
+                try:
+                    with backend.source_directory(root, ".") as (_, mount, _):
+                        online = True
+                        if "rw" not in mount.flags or "rw" not in mount.fs_flags:
+                            mode = "ro"
+                except (OSError, RuntimeError, ValueError):
+                    pass
+                entries.append({"source": "local", "name": root.name, "path": root.path, "mode": mode, "online": online})
+            return entries
+
+    def browse_share_source(self, source, root, directory=".", expected_path=None):
+        require_linux(root=True)
+        with self.lock():
+            backend, registered, _ = self.share_context()
+            entries = registered if source == "disk" else disks.read_local_roots(backend.roots_config)
+            if source not in ("disk", "local") or root not in entries:
+                raise CommandError(f"Unknown share source {root}.", "not_found")
+            if source == "local" and expected_path is not None and entries[root].path != expected_path:
+                raise CommandError("The selected local source changed. Open the directory browser again.", "conflict")
+            with backend.source_directory(entries[root], directory) as (descriptor, mount, _):
+                with os.scandir(descriptor) as paths:
+                    candidates = [entry.name for entry in paths
+                                  if disks.valid_path(entry.name) and entry.is_dir(follow_symlinks=False)]
+                children = []
+                for candidate in candidates:
+                    try:
+                        with disks.open_directory(descriptor, candidate, mount.id):
+                            children.append(candidate)
+                    except (OSError, RuntimeError):
+                        continue
+            return sorted(children, key=lambda name: (name.casefold(), name))
 
     def openlist(self):
         root = Path(settings(self.env)["NIDO_PROJECT_DIR"])
@@ -354,22 +432,26 @@ awk -v path="$1" -v mode="$2" '$5 == path {
             raise CommandError(f"Unknown share {name}.", "not_found")
         return share
 
-    def share_status(self, backend, registered, share):
-        disk = next((disk for disk in registered if disk.slot == share.slot), None)
+    def share_status(self, backend, registered, roots, share):
+        try:
+            source = backend.share_source(share, registered, roots)
+        except RuntimeError:
+            source = None
         error = backend.staging / ("share-" + share.name + ".error")
         return {**asdict(share), "container_path": share.container_path,
-                "published": not share.pending and backend.share_online(share, disk),
+                "published": not share.pending and backend.share_online(share, source),
                 "error": error.read_text().strip() if error.exists() else None}
 
     def list_shares(self):
         require_linux(root=True)
         with self.lock():
             backend, registered, shares = self.share_context()
-            return [self.share_status(backend, registered, share) for share in shares]
+            roots = disks.read_local_roots(backend.roots_config)
+            return [self.share_status(backend, registered, roots, share) for share in shares]
 
-    def activate_share(self, backend, shares, share, disk, api, entry):
+    def activate_share(self, backend, shares, share, source, api, entry):
         try:
-            backend.publish_share(share, disk)
+            backend.publish_share(share, source)
             self.verify_container_share(share)
             api.ensure(share, entry)
             if share.pending:
@@ -383,21 +465,24 @@ awk -v path="$1" -v mode="$2" '$5 == path {
         (backend.staging / ("share-" + share.name + ".error")).unlink(missing_ok=True)
         return share
 
-    def add_share(self, name, slot, directory, mount_path, mode="ro"):
+    def add_share(self, name, slot, directory, mount_path, mode="ro", source="disk", expected_path=None):
         require_linux(root=True)
-        share = disks.Share(name, slot, directory, mount_path, mode)
         with self.lock():
             backend, registered, shares = self.share_context()
-            disk = self.select(registered, slot)
+            roots = disks.read_local_roots(backend.roots_config)
+            if source not in ("disk", "local") or source == "local" and slot not in roots:
+                raise CommandError(f"Unknown share source {slot}.", "not_found")
+            local_path = roots[slot].path if source == "local" else ""
+            if source == "local" and expected_path is not None and local_path != expected_path:
+                raise CommandError("The selected local source changed. Open the directory browser again.", "conflict")
+            share = disks.Share(name, slot, directory, mount_path, mode, local_path=local_path)
+            selected = backend.share_source(share, registered, roots)
             backend.verify_share_tree()
             if any(replace(other, pending=False) != share
                    and (other.name == name or disks.overlapping_paths(other.mount_path, mount_path))
                    for other in shares):
                 raise CommandError("Share name or OpenList path is already in use.", "conflict")
-            if mode == "rw" and disk.mode != "rw":
-                raise ValueError(f"Disk slot {slot} must be mounted read-write for this share")
-            host, mounted = backend.owned_host(disk)
-            with disks.verified_directory(host, mounted, share):
+            with backend.source_directory(selected, directory, mode):
                 pass
             api = self.openlist()
             entry = api.owned(share, api.storages())
@@ -409,46 +494,53 @@ awk -v path="$1" -v mode="$2" '$5 == path {
             else:
                 share = existing
             try:
-                share = self.activate_share(backend, shares, share, disk, api, entry)
+                share = self.activate_share(backend, shares, share, selected, api, entry)
             except (CommandError, RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
                 raise CommandError(f"Share {name} is registered but activation failed: {exc}. Retry with share sync.",
                                    "share_pending") from exc
-            return self.share_status(backend, registered, share)
+            return self.share_status(backend, registered, roots, share)
 
     def sync_share(self, name):
         require_linux(root=True)
         with self.lock():
             backend, registered, shares = self.share_context()
             share = self.select_share(shares, name)
-            disk = self.select(registered, share.slot)
+            roots = disks.read_local_roots(backend.roots_config)
+            source = backend.share_source(share, registered, roots)
             api = self.openlist()
-            share = self.activate_share(backend, shares, share, disk, api, api.owned(share, api.storages()))
-            return self.share_status(backend, registered, share)
+            share = self.activate_share(backend, shares, share, source, api, api.owned(share, api.storages()))
+            return self.share_status(backend, registered, roots, share)
 
     def share_mode(self, name, mode):
         require_linux(root=True)
         with self.lock():
             backend, registered, shares = self.share_context()
             share = self.select_share(shares, name)
-            disk = self.select(registered, share.slot)
+            roots = disks.read_local_roots(backend.roots_config)
+            source = None
+            try:
+                source = backend.share_source(share, registered, roots)
+            except RuntimeError:
+                if mode == "rw":
+                    raise
             updated = replace(share, mode=mode)
-            if mode == "rw" and disk.mode != "rw":
-                raise ValueError(f"Disk slot {disk.slot} must be mounted read-write for this share")
+            if mode == "rw" and source.mode != "rw":
+                raise ValueError("The selected source must allow read-write access for this share.")
             if updated == share:
-                return self.share_status(backend, registered, share)
-            active = not share.pending and backend.share_online(share, disk)
+                return self.share_status(backend, registered, roots, share)
+            active = not share.pending and backend.share_online(share, source)
             backend.unpublish_share(share)
             try:
                 if active:
-                    backend.publish_share(updated, disk)
+                    backend.publish_share(updated, source)
                     self.verify_container_share(updated)
                 disks.write_shares(backend.share_config, [updated if entry == share else entry for entry in shares])
             except (CommandError, RuntimeError, OSError, ValueError, subprocess.SubprocessError):
                 backend.unpublish_share(updated)
                 if active:
-                    backend.publish_share(share, disk)
+                    backend.publish_share(share, source)
                 raise
-            return self.share_status(backend, registered, updated)
+            return self.share_status(backend, registered, roots, updated)
 
     def remove_share(self, name):
         require_linux(root=True)
