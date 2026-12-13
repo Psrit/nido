@@ -9,6 +9,7 @@ from deploy.disks import validate_mount_path, validate_name
 from nido.cli import disk_row, execute, share_row
 
 REFRESH_INTERVAL_MS = 2000
+ESCAPE_DELAY_MS = 150
 VIEWS = ("disks", "devices", "shares")
 TITLES = {"disks": "Disk slots", "devices": "Devices", "shares": "Shared directories"}
 COMPACT_TITLES = {"disks": "Disks", "devices": "Devices", "shares": "Shares"}
@@ -419,6 +420,8 @@ def run(node):
     import curses
 
     def start(screen):
+        if "ESCDELAY" not in os.environ:
+            curses.set_escdelay(ESCAPE_DELAY_MS)
         try:
             curses.curs_set(0)
         except curses.error:
