@@ -249,7 +249,7 @@ sudo /usr/bin/python3 -m nido tui
 | `nido disk mount SLOT` | 立即挂载指定盘并发布只读出口，也可撤销本次弹出。 |
 | `nido disk unmount SLOT` | 先撤下该盘的所有出口，再正常卸载宿主机挂载，保留登记。 |
 | `nido disk forget SLOT` | 安全卸载并删除该盘位登记。 |
-| `nido disk mode SLOT ro\|rw` | 安全卸载并切换宿主机模式。磁盘有读写共享时，先将相应共享改为只读。 |
+| `nido disk mode SLOT ro\|rw` | 安全卸载并切换宿主机模式。如果已挂载的盘拒绝新模式，恢复原来的模式并重新挂载。磁盘有读写共享时，先将相应共享改为只读。 |
 
 脚本可在子命令前加 `--json`。例如 `sudo /usr/bin/python3 -m nido --json disk list`，成功包含 `version`、`command`、`ok` 和 `data`，操作失败时退出码为 `1`，并在 `error` 中返回代码与消息。成功的退出码为 `0`，命令参数错误为 `2`。命令和 TUI 退出后服务继续运行。
 

@@ -44,6 +44,33 @@ class CommandTests(unittest.TestCase):
                     node.forget("media")
             self.assertEqual(config.read_text(), "# keep this\nmedia ab12 ext4 ro\n")
 
+    def test_disk_mode_restores_original_mount_after_write_access_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            node = Node(etc=directory, runtime=directory / "runtime")
+            config = directory / "disks.conf"
+            node.env.write_text(f'NIDO_DISKS_CONFIG="{config.as_posix()}"\nNIDO_RUN_USER=operator\n')
+            original = "# keep this\nmedia ab12 ntfs ro\n"
+            config.write_text(original)
+            attempted_modes = []
+
+            def refresh(_backend, path):
+                attempted_modes.append(disks.read_config(path)[0].mode)
+
+            with (patch("nido.node.require_linux"), patch("nido.node.command", return_value="1000"),
+                  patch.object(node, "lock", side_effect=contextlib.nullcontext),
+                  patch.object(node, "eject_active"),
+                  patch.object(disks.Disks, "refresh", autospec=True, side_effect=refresh),
+                  patch.object(node, "disk_status", side_effect=[
+                      {"host_mounted": True},
+                      {"exported": False, "error": "NTFS mounted media read-only"},
+                      {"exported": True},
+                  ])):
+                with self.assertRaisesRegex(CommandError, "NTFS.*media is back online in ro"):
+                    node.disk_mode("media", "rw")
+            self.assertEqual(attempted_modes, ["rw", "ro"])
+            self.assertEqual(config.read_text(), original)
+
     def test_persistent_configuration_adds_slots_to_running_tree(self):
         with tempfile.TemporaryDirectory() as tmp:
             backend = disks.Disks(Path(tmp), 1001)

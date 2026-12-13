@@ -265,6 +265,7 @@ class Node:
             raise ValueError("Disk mode must be ro or rw")
         with self.lock():
             path = self.configuration()
+            original = path.read_text()
             registered = disks.read_config(path)
             disk = self.select(registered, slot)
             if disk.mode == mode:
@@ -273,10 +274,32 @@ class Node:
                                     for s in disks.read_shares(path.with_name("shares.json"))):
                 raise CommandError("Change this disk's read-write shares to read-only first.", "in_use")
             active = self.disk_status(disk)["host_mounted"]
+            if active:
+                operator = settings(self.env)["NIDO_RUN_USER"]
+                gid = int(command("id", "-g", operator))
+                backend = disks.Disks(self.runtime, gid, path.with_name("shares.json"))
             self.eject_active(slot)
             updated = replace(disk, mode=mode)
             disks.write_config(path, [updated if entry == disk else entry for entry in registered])
-        return self.disk_mount(slot) if active else self.disk_status(updated)
+            if not active:
+                return self.disk_status(updated)
+            try:
+                return self.refresh_mount(backend, path, updated)
+            except (CommandError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                disks.replace_file(path, original)
+                try:
+                    self.refresh_mount(backend, path, disk)
+                except (CommandError, OSError, RuntimeError, subprocess.SubprocessError) as restore_error:
+                    raise CommandError(f"{exc}. Restored {disk.mode} in the configuration, "
+                                       f"but {slot} could not be mounted: {restore_error}", "mount_failed") from exc
+                raise CommandError(f"{exc}. {slot} is back online in {disk.mode} mode.", "mount_failed") from exc
+
+    def refresh_mount(self, backend, config, disk):
+        backend.refresh(config)
+        state = self.disk_status(disk)
+        if not state["exported"]:
+            raise CommandError(state["error"] or f"{disk.slot} did not become available to OpenList.")
+        return state
 
     def disk_mount(self, slot):
         require_linux(root=True)

@@ -626,6 +626,8 @@ class Disks:
             mounted = mount_at(host)
             if not mounted:
                 raise RuntimeError(f"mount command did not produce a mount at {host}")
+            if disk.mode == "rw" and ("rw" not in mounted.flags or "rw" not in mounted.fs_flags):
+                raise RuntimeError(f"{disk.filesystem.upper()} mounted {disk.slot} read-only; read-write access was refused")
             tracked.write_text(f"{mounted.id} {generation}\n")
             run("mount", "-i", "-o", f"remount,bind,{base_flags},nosymfollow", host)
             if device_identity(disk) != identity or not self.valid_host(disk, mount_at(host), node):
