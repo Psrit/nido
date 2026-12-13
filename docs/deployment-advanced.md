@@ -247,12 +247,36 @@ sudo /usr/bin/python3 -m nido tui
 | `nido disk register SLOT UUID FILESYSTEM [--mode MODE]` | 保存盘位，模式可选 `ro` 或 `rw`，默认只读。已连接且空闲的设备由计时器挂载。 |
 | `nido disk list` | 逐盘显示设备、宿主机挂载、OpenList 只读出口和最近错误。 |
 | `nido disk mount SLOT` | 立即挂载指定盘并发布只读出口，也可撤销本次弹出。 |
-| `nido disk unmount SLOT` | 先撤下只读出口，再正常卸载宿主机挂载，保留登记。 |
+| `nido disk unmount SLOT` | 先撤下该盘的所有出口，再正常卸载宿主机挂载，保留登记。 |
 | `nido disk forget SLOT` | 安全卸载并删除该盘位登记。 |
+| `nido disk mode SLOT ro\|rw` | 安全卸载并切换宿主机模式。磁盘有读写共享时，先将相应共享改为只读。 |
 
-脚本可在子命令前加 `--json`。例如 `sudo /usr/bin/python3 -m nido --json disk list`，成功包含 `version`、`command`、`ok` 和 `data`，操作失败时退出码为 `1`，并在 `error` 中返回代码与消息。成功的退出码为 `0`，命令参数错误为 `2`。OpenList 的共享路径与媒体账号仍在 OpenList 中配置，命令和 TUI 退出后服务继续运行。
+脚本可在子命令前加 `--json`。例如 `sudo /usr/bin/python3 -m nido --json disk list`，成功包含 `version`、`command`、`ok` 和 `data`，操作失败时退出码为 `1`，并在 `error` 中返回代码与消息。成功的退出码为 `0`，命令参数错误为 `2`。命令和 TUI 退出后服务继续运行。
 
-TUI 用方向键选择，`Tab` 切换磁盘和设备，`A` 登记，`M` 挂载，`U` 弹出，`F` 删除登记，`I` 初始化，`R` 刷新，`Q` 退出。输入时可按 `Esc` 取消，`Ctrl+U` 清空字段。
+TUI 用方向键选择，`Tab` 在盘位、设备和共享之间切换。磁盘页用 `A` 登记，`M` 挂载，`U` 弹出，`F` 删除登记，`E` 更改宿主机模式，`I` 初始化。`R` 刷新，`Q` 退出。输入时可按 `Esc` 取消，`Ctrl+U` 清空字段。
+
+### 管理磁盘上的 OpenList 共享
+
+共享按磁盘盘位和盘内相对路径登记。每个共享有自己的 OpenList 路径和挂载模式。共享默认只读，要开放读写时，盘位也必须以 `rw` 挂载，并允许 OpenList 的 Linux 用户访问对应目录。已存在的整盘只读出口仍可沿用。
+
+升级现有节点时，从包含新版部署文件的节点项目目录执行 `sudo /usr/bin/python3 -m nido node init --no-start` 更新启动脚本，再安排一次 `sudo systemctl restart nido-boot.service`。重启会中断正在运行的播放和传输。新节点初始化时会自动安装共享的 Compose 配置。手动运行 Compose 时，在多盘配置上追加 `deploy/compose.shares.yaml`，并设置 `NIDO_SHARE_EXPORTS` 指向该节点的 `disks/shares` 运行目录。
+
+从 OpenList 管理页面复制实例设置中的 API Token，录入节点的 `/etc/nido/openlist.token`。该令牌在 OpenList 重启后仍可用，具有管理员权限。文件只存一行 token，归 root 所有，权限设为 `0600`。Nido 通过本机 Unix socket 管理自己创建的存储条目。WebDAV 用户的读取、上传、重命名及删除权限仍在 OpenList 中设置。 [OpenList 存储 API](https://openlistteam.github.io/docs/zh/guide/api/admin/storage.html)
+
+以下示例要求 `disk` 已挂载，目录 `Movies` 与 `Backups` 已在盘上建立。
+
+```sh
+sudo /usr/bin/python3 -m nido share add media disk Movies /Media
+sudo /usr/bin/python3 -m nido share add backup disk Backups /Backup --mode rw
+sudo /usr/bin/python3 -m nido share list
+sudo /usr/bin/python3 -m nido share mode backup ro
+```
+
+共享状态里的 `published` 表示目录已经发布，`offline` 表示当前不可访问。添加时如报告 `needs sync`，解决令牌、目录权限或 OpenList 连接问题后运行 `nido share sync NAME`。卸盘时先撤下各共享出口，配置保留以便重接后恢复。若打开的文件使内核报告挂载忙，请关闭相关文件后重试改权限或弹出。
+
+用 `nido share remove NAME` 移除 Nido 登记和对应 OpenList 条目，保留盘上的文件。如果 OpenList 删除失败，共享保持离线，恢复 API 后可重试移除。盘位仍有共享时，需要先处理共享才能删除盘位登记。
+
+在 TUI 的共享页按 `A` 添加，选择已挂载盘位并填写相对目录、OpenList 路径和模式。可用 `.` 共享整盘。`E` 改模式，`S` 重试同步 OpenList，`F` 移除共享。节点拒绝越出盘位的目录、符号链接和挂载边界，磁盘离线或目录不合规时共享不可访问。
 
 ## 接入互联网网盘
 

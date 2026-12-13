@@ -6,10 +6,11 @@ import re
 import shlex
 import subprocess
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from deploy import disks
+from nido.openlist import OpenList
 
 BOOT_UNIT = "nido-boot.service"
 TIMER = "nido-disk-refresh.timer"
@@ -17,7 +18,7 @@ UNITS = (BOOT_UNIT, "nido-disk-refresh.service", TIMER)
 HELPERS = ("boot.sh", "disks.py", "localdisk-identity.sh")
 SOURCE_FILES = (
     *UNITS, *HELPERS, "compose.yaml", "compose.disks.yaml", "compose.serve.yaml",
-    "compose.offline.yaml", "Caddyfile.serve",
+    "compose.offline.yaml", "compose.shares.yaml", "Caddyfile.serve",
 )
 
 
@@ -248,12 +249,33 @@ class Node:
         with self.lock():
             path = self.configuration()
             disk = self.select(disks.read_config(path), slot)
+            if any(share.slot == slot for share in disks.read_shares(path.with_name("shares.json"))):
+                raise CommandError("Remove this disk's shares before forgetting its registration.", "in_use")
             self.eject_active(slot)
             lines = path.read_text().splitlines(keepends=True)
             disks.replace_file(path, "".join(
                 line for line in lines if line.partition("#")[0].split()[:1] != [slot]
             ))
             return {"slot": disk.slot, "registered": False}
+
+    def disk_mode(self, slot, mode):
+        require_linux(root=True)
+        if mode not in ("ro", "rw"):
+            raise ValueError("Disk mode must be ro or rw")
+        with self.lock():
+            path = self.configuration()
+            registered = disks.read_config(path)
+            disk = self.select(registered, slot)
+            if disk.mode == mode:
+                return self.disk_status(disk)
+            if mode == "ro" and any(s.slot == slot and s.mode == "rw"
+                                    for s in disks.read_shares(path.with_name("shares.json"))):
+                raise CommandError("Change this disk's read-write shares to read-only first.", "in_use")
+            active = self.disk_status(disk)["host_mounted"]
+            self.eject_active(slot)
+            updated = replace(disk, mode=mode)
+            disks.write_config(path, [updated if entry == disk else entry for entry in registered])
+        return self.disk_mount(slot) if active else self.disk_status(updated)
 
     def disk_mount(self, slot):
         require_linux(root=True)
@@ -277,10 +299,11 @@ class Node:
         return state
 
     def eject_active(self, slot):
-        backend = disks.Disks(self.runtime, 0)
+        config = self.configuration()
+        backend = disks.Disks(self.runtime, 0, config.with_name("shares.json"))
         if disks.mount_at(self.runtime):
             backend.verify_tree()
-            backend.sync_config(disks.read_config(self.configuration()))
+            backend.sync_config(disks.read_config(config))
             backend.eject(slot, announce=False)
             return
         if disks.mount_at(disks.HOST_ROOT / slot):
@@ -292,3 +315,155 @@ class Node:
             disk = self.select(disks.read_config(self.configuration()), slot)
             self.eject_active(slot)
             return self.disk_status(disk)
+
+    def share_context(self):
+        config = self.configuration()
+        path = config.with_name("shares.json")
+        return disks.Disks(self.runtime, 0, path), disks.read_config(config), disks.read_shares(path)
+
+    def openlist(self):
+        root = Path(settings(self.env)["NIDO_PROJECT_DIR"])
+        return OpenList(root / "deploy/serve-run/openlist.sock", self.etc / "openlist.token")
+
+    def verify_container_share(self, share):
+        project = settings(self.env)["NIDO_PROJECT_NAME"]
+        docker = ("docker", "--host", "unix:///run/docker.sock")
+        containers = command(*docker, "ps", "-q", "--filter", f"label=com.docker.compose.project={project}",
+                             "--filter", "label=com.docker.compose.service=openlist").splitlines()
+        if len(containers) != 1:
+            raise CommandError("Expected one running OpenList container in the configured Compose project.")
+        script = '''
+test -r "$1" && test -x "$1" || exit 1
+if [ "$2" = rw ]; then test -w "$1" || exit 1; fi
+awk -v path="$1" -v mode="$2" '$5 == path {
+    flags = "," $6 ","
+    if (index(flags, "," mode ",") && index(flags, ",nosymfollow,") &&
+        index(flags, ",nodev,") && index(flags, ",nosuid,") && index(flags, ",noexec,")) ok = 1
+} END { exit !ok }' /proc/self/mountinfo
+'''
+        try:
+            command(*docker, "exec", containers[0], "sh", "-c", script, "verify-share", share.container_path, share.mode)
+        except CommandError as exc:
+            raise CommandError("OpenList cannot access the mounted share with the requested permissions.",
+                               "share_permission") from exc
+
+    @staticmethod
+    def select_share(shares, name):
+        share = next((entry for entry in shares if entry.name == name), None)
+        if share is None:
+            raise CommandError(f"Unknown share {name}.", "not_found")
+        return share
+
+    def share_status(self, backend, registered, share):
+        disk = next((disk for disk in registered if disk.slot == share.slot), None)
+        error = backend.staging / ("share-" + share.name + ".error")
+        return {**asdict(share), "container_path": share.container_path,
+                "published": not share.pending and backend.share_online(share, disk),
+                "error": error.read_text().strip() if error.exists() else None}
+
+    def list_shares(self):
+        require_linux(root=True)
+        with self.lock():
+            backend, registered, shares = self.share_context()
+            return [self.share_status(backend, registered, share) for share in shares]
+
+    def activate_share(self, backend, shares, share, disk, api, entry):
+        try:
+            backend.publish_share(share, disk)
+            self.verify_container_share(share)
+            api.ensure(share, entry)
+            if share.pending:
+                online = replace(share, pending=False)
+                disks.write_shares(backend.share_config, [online if item == share else item for item in shares])
+                share = online
+        except (CommandError, RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+            if share.pending:
+                backend.unpublish_share(share)
+            raise
+        (backend.staging / ("share-" + share.name + ".error")).unlink(missing_ok=True)
+        return share
+
+    def add_share(self, name, slot, directory, mount_path, mode="ro"):
+        require_linux(root=True)
+        share = disks.Share(name, slot, directory, mount_path, mode)
+        with self.lock():
+            backend, registered, shares = self.share_context()
+            disk = self.select(registered, slot)
+            backend.verify_share_tree()
+            if any(replace(other, pending=False) != share
+                   and (other.name == name or disks.overlapping_paths(other.mount_path, mount_path))
+                   for other in shares):
+                raise CommandError("Share name or OpenList path is already in use.", "conflict")
+            if mode == "rw" and disk.mode != "rw":
+                raise ValueError(f"Disk slot {slot} must be mounted read-write for this share")
+            host, mounted = backend.owned_host(disk)
+            with disks.verified_directory(host, mounted, share):
+                pass
+            api = self.openlist()
+            entry = api.owned(share, api.storages())
+            existing = next((item for item in shares if item.name == name), None)
+            if existing is None:
+                share = replace(share, pending=True)
+                shares.append(share)
+                disks.write_shares(backend.share_config, shares)
+            else:
+                share = existing
+            try:
+                share = self.activate_share(backend, shares, share, disk, api, entry)
+            except (CommandError, RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
+                raise CommandError(f"Share {name} is registered but activation failed: {exc}. Retry with share sync.",
+                                   "share_pending") from exc
+            return self.share_status(backend, registered, share)
+
+    def sync_share(self, name):
+        require_linux(root=True)
+        with self.lock():
+            backend, registered, shares = self.share_context()
+            share = self.select_share(shares, name)
+            disk = self.select(registered, share.slot)
+            api = self.openlist()
+            share = self.activate_share(backend, shares, share, disk, api, api.owned(share, api.storages()))
+            return self.share_status(backend, registered, share)
+
+    def share_mode(self, name, mode):
+        require_linux(root=True)
+        with self.lock():
+            backend, registered, shares = self.share_context()
+            share = self.select_share(shares, name)
+            disk = self.select(registered, share.slot)
+            updated = replace(share, mode=mode)
+            if mode == "rw" and disk.mode != "rw":
+                raise ValueError(f"Disk slot {disk.slot} must be mounted read-write for this share")
+            if updated == share:
+                return self.share_status(backend, registered, share)
+            active = not share.pending and backend.share_online(share, disk)
+            backend.unpublish_share(share)
+            try:
+                if active:
+                    backend.publish_share(updated, disk)
+                    self.verify_container_share(updated)
+                disks.write_shares(backend.share_config, [updated if entry == share else entry for entry in shares])
+            except (CommandError, RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+                backend.unpublish_share(updated)
+                if active:
+                    backend.publish_share(share, disk)
+                raise
+            return self.share_status(backend, registered, updated)
+
+    def remove_share(self, name):
+        require_linux(root=True)
+        with self.lock():
+            backend, _, shares = self.share_context()
+            share = self.select_share(shares, name)
+            api = self.openlist()
+            backend.unpublish_share(share)
+            pending = replace(share, pending=True)
+            disks.write_shares(backend.share_config, [pending if entry == share else entry for entry in shares])
+            try:
+                api.remove(share)
+            except RuntimeError as exc:
+                raise CommandError(f"Share {name} is offline. Retry share remove to finish: {exc}",
+                                   "share_pending") from exc
+            disks.write_shares(backend.share_config, [entry for entry in shares if entry != share])
+            (backend.staging / ("share-" + share.name + ".error")).unlink(missing_ok=True)
+            return {"name": name, "registered": False}

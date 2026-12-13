@@ -15,6 +15,8 @@ disk_config=${NIDO_DISKS_CONFIG:-}
 if [ -z "$disk_config" ]; then
     : "${NIDO_LOCALDISK_MOUNT:?}" "${NIDO_LOCALDISK_UUID:?}"
     device=/dev/disk/by-uuid/$NIDO_LOCALDISK_UUID
+else
+    share_config=$(dirname -- "$disk_config")/shares.json
 fi
 cd "$NIDO_PROJECT_DIR"
 
@@ -28,7 +30,7 @@ as_operator() {
 
 compose() {
     if [ -n "$disk_config" ]; then
-        set -- -f deploy/compose.disks.yaml "$@"
+        set -- -f deploy/compose.disks.yaml -f deploy/compose.shares.yaml "$@"
     elif [ -n "$disk_identity" ]; then
         set -- -f deploy/compose.localdisk.yaml "$@"
     fi
@@ -45,6 +47,7 @@ compose() {
         NIDO_OPENLIST_IMAGE="${NIDO_OPENLIST_IMAGE:-}" \
         NIDO_LOCALDISK_MOUNT="${NIDO_LOCALDISK_MOUNT:-}" NIDO_LOCALDISK_IDENTITY="$disk_identity" \
         NIDO_DISK_EXPORTS="$state_dir/disks/exports" \
+        NIDO_SHARE_EXPORTS="$state_dir/disks/shares" \
         docker --host unix:///run/docker.sock compose --project-name "$NIDO_PROJECT_NAME" \
         -f deploy/compose.yaml "$@"
 }
@@ -129,7 +132,7 @@ apply_attachment() {
 
 if [ -n "$disk_config" ]; then
     disks() {
-        /usr/bin/python3 "$script_dir/disks.py" "$1" "$disk_config" "$state_dir/disks" "$gid"
+        /usr/bin/python3 "$script_dir/disks.py" "$1" "$disk_config" "$state_dir/disks" "$gid" --shares "$share_config"
     }
     case "${1:-}" in
         start)

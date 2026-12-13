@@ -1,0 +1,9 @@
+services:
+  openlist:
+    volumes:
+      - type: bind
+        source: ${NIDO_SHARE_EXPORTS:?initialize the share exports before starting}
+        target: /run/nido-shares
+        bind:
+          create_host_path: false
+          propagation: rslave

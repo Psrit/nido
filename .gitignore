@@ -5,6 +5,8 @@
 /.boot.env.stage
 /.hotplug-stage/
 nido.toml
+openlist.token
+shares.json
 *.pem
 *.key
 

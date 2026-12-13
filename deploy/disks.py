@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Publish verified local filesystems into a one-way, read-only mount tree."""
+"""Mount verified local filesystems and publish restricted directory exports."""
 
+import json
 import os
 import re
 import stat
@@ -8,13 +9,14 @@ import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 
 HOST_ROOT = Path("/mnt/nido-disks")
 SAFE_FLAGS = {"nodev", "nosuid", "noexec", "nosymfollow"}
 EXPORT_FLAGS = SAFE_FLAGS | {"ro"}
+SLOT_NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,74 @@ class Disk:
         return Path("/dev/disk/by-uuid") / self.uuid
 
 
+@dataclass(frozen=True)
+class Share:
+    name: str
+    slot: str
+    directory: str
+    mount_path: str
+    mode: str = "ro"
+    pending: bool = False
+
+    def __post_init__(self):
+        if not SLOT_NAME.fullmatch(self.name) or not SLOT_NAME.fullmatch(self.slot):
+            raise ValueError("Invalid share name or disk slot")
+        if self.mode not in ("ro", "rw"):
+            raise ValueError("Share mode must be ro or rw")
+        if type(self.pending) is not bool:
+            raise ValueError("Invalid share publication state")
+        if self.directory != "." and not valid_path(self.directory):
+            raise ValueError("Use a relative directory on the disk, or '.' for its root")
+        if not self.mount_path.startswith("/") or not valid_path(self.mount_path[1:]) or any(
+            character in self.mount_path for character in "%?#"
+        ):
+            raise ValueError("Use an absolute non-root OpenList path, for example /Backup")
+
+    @property
+    def flags(self):
+        return SAFE_FLAGS | {self.mode}
+
+    @property
+    def root(self):
+        return "/" if self.directory == "." else "/" + self.directory
+
+    @property
+    def container_path(self):
+        return "/run/nido-shares/" + self.name
+
+
+def valid_path(value):
+    return (
+        bool(value) and "\\" not in value and value.isprintable()
+        and all(part not in {"", ".", ".."} and part == part.strip() for part in value.split("/"))
+    )
+
+
+def overlapping_paths(left, right):
+    return left == right or left.startswith(right.rstrip("/") + "/") or right.startswith(left.rstrip("/") + "/")
+
+
+def read_shares(path):
+    if path is None or not path.exists():
+        return []
+    items = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(items, list):
+        raise ValueError("Share configuration must contain a list")
+    try:
+        shares = [Share(**item) for item in items]
+    except TypeError as exc:
+        raise ValueError("Invalid share configuration") from exc
+    for index, share in enumerate(shares):
+        if any(other.name == share.name or overlapping_paths(other.mount_path, share.mount_path)
+               for other in shares[:index]):
+            raise ValueError("Duplicate share name or overlapping OpenList path")
+    return shares
+
+
+def write_shares(path, shares):
+    replace_file(path, json.dumps([asdict(share) for share in shares], indent=2, ensure_ascii=False) + "\n")
+
+
 def parse_config(text, path):
     disks = []
     slots = set()
@@ -41,7 +111,7 @@ def parse_config(text, path):
             raise ValueError(f"{path}:{number}: expected slot, UUID, filesystem and host mode")
         slot, uuid, filesystem, mode = fields
         if (
-            not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", slot)
+            not SLOT_NAME.fullmatch(slot)
             or not re.fullmatch(r"[0-9A-Fa-f][0-9A-Fa-f-]{0,63}", uuid)
             or filesystem not in {"ext4", "ntfs"}
             or mode not in {"ro", "rw"}
@@ -68,7 +138,7 @@ def replace_file(path, text, mode=0o600):
     fd, name = tempfile.mkstemp(dir=path.parent)
     pending = Path(name)
     try:
-        with os.fdopen(fd, "w") as file:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
             os.fchmod(file.fileno(), mode)
             file.write(text)
             file.flush()
@@ -108,10 +178,14 @@ def mounts():
         left, right = line.split(" - ", 1)
         fields = left.split()
         filesystem, source, options = right.split()
-        yield fields[4], Mount(
-            fields[0], fields[3], set(fields[5].split(",")), tuple(fields[6:]),
-            filesystem, source, set(options.split(",")), fields[2],
+        yield mount_unescape(fields[4]), Mount(
+            fields[0], mount_unescape(fields[3]), set(fields[5].split(",")), tuple(fields[6:]),
+            filesystem, mount_unescape(source), set(options.split(",")), fields[2],
         )
+
+
+def mount_unescape(value):
+    return re.sub(r"\\([0-7]{3})", lambda match: chr(int(match[1], 8)), value)
 
 
 def mount_at(path):
@@ -160,30 +234,59 @@ def secure_directory(path, mode):
         raise RuntimeError(f"unexpected permissions or directory type: {path}")
 
 
-def publish(source, staged, target):
+def publish(source, staged, target, *, flags=EXPORT_FLAGS, expected=None):
     """Set the flags before attaching to the shared tree."""
     if mount_at(staged) or mount_at(target):
         raise RuntimeError(f"unexpected existing publication: {target}")
-    run("mount", "--bind", source, staged)
+    if expected is None:
+        run("mount", "--bind", source, staged)
+    else:
+        run("mount", "--no-canonicalize", "--bind", source, staged)
     try:
         run("mount", "--make-private", staged)
-        run("mount", "-i", "-o", "remount,bind," + ",".join(sorted(EXPORT_FLAGS)), staged)
+        run("mount", "-i", "-o", "remount,bind," + ",".join(sorted(flags)), staged)
         prepared = mount_at(staged)
-        if not prepared or not EXPORT_FLAGS <= prepared.flags:
-            raise RuntimeError(f"could not prepare a read-only export: {target}")
+        if not prepared or not flags <= prepared.flags or ("rw" in flags and "rw" not in prepared.fs_flags):
+            access = "read-only" if "ro" in flags else "read-write"
+            raise RuntimeError(f"could not prepare a {access} export: {target}")
+        if expected and (prepared.device, prepared.root, prepared.source) != expected:
+            raise RuntimeError(f"export no longer refers to the verified directory: {target}")
         run("mount", "--move", staged, target)
     finally:
         if mount_at(staged):
             unmount(staged)
 
 
+@contextmanager
+def verified_directory(host, mount, share):
+    """Pin each directory without following symlinks or crossing mount boundaries."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    descriptor = os.open(host, flags)
+    try:
+        parts = [] if share.directory == "." else share.directory.split("/")
+        for part in [None, *parts]:
+            if part is not None:
+                child = os.open(part, flags, dir_fd=descriptor)
+                os.close(descriptor)
+                descriptor = child
+            with open(f"/proc/self/fdinfo/{descriptor}", encoding="ascii") as info:
+                actual = next((line.split()[1] for line in info if line.startswith("mnt_id:")), None)
+            if actual != mount.id:
+                raise RuntimeError("share directory crosses a mount boundary")
+        yield Path(f"/proc/{os.getpid()}/fd/{descriptor}")
+    finally:
+        os.close(descriptor)
+
+
 class Disks:
-    def __init__(self, runtime, gid):
+    def __init__(self, runtime, gid, share_config=None):
         self.runtime = runtime
         self.exports = runtime / "exports"
+        self.shares = runtime / "shares"
         self.staging = runtime / "staging"
         self.config = runtime / "active.conf"
         self.gid = gid
+        self.share_config = share_config
 
     def prepare(self, disks):
         secure_directory(self.runtime, 0o755)
@@ -195,16 +298,18 @@ class Disks:
         try:
             run("mount", "--make-private", self.runtime)
             secure_directory(self.staging, 0o700)
-            secure_directory(self.exports, 0o755)
-            run("mount", "--bind", self.exports, self.exports)
-            run("mount", "--make-shared", self.exports)
+            for tree in self.trees():
+                secure_directory(tree, 0o755)
+                run("mount", "--bind", tree, tree)
+                run("mount", "--make-shared", tree)
             for disk in disks:
                 secure_directory(self.exports / disk.slot, 0)
                 secure_directory(self.staging / disk.slot, 0o700)
             write_config(self.config, disks)
         except (OSError, RuntimeError, subprocess.SubprocessError):
-            if mount_at(self.exports):
-                unmount(self.exports)
+            for tree in reversed(self.trees()):
+                if mount_at(tree):
+                    unmount(tree)
             unmount(self.runtime)
             raise
 
@@ -224,6 +329,100 @@ class Disks:
             or not any(flag.startswith("shared:") for flag in exports.propagation)
         ):
             raise RuntimeError("Nido disk mount tree is unavailable")
+
+    def trees(self):
+        return [self.exports, self.shares] if self.share_config is not None else [self.exports]
+
+    def verify_share_tree(self):
+        runtime = mount_at(self.runtime)
+        tree = mount_at(self.shares)
+        if (self.share_config is None or not runtime or not tree or tree.source != "nido-disk-tree"
+                or tree.device != runtime.device or tree.root != "/shares"
+                or not any(flag.startswith("shared:") for flag in tree.propagation)):
+            raise RuntimeError("Share mount tree is unavailable. Install the updated node files and restart Nido.")
+
+    def owned_host(self, disk):
+        host = HOST_ROOT / disk.slot
+        mounted = mount_at(host)
+        identity = device_identity(disk)
+        tracked = self.staging / f"{disk.slot}.mount"
+        if (not identity or not mounted or not tracked.exists()
+                or tracked.read_text().split() != [mounted.id, identity[1]]
+                or (self.staging / f"{disk.slot}.eject").exists()
+                or not self.valid_host(disk, mounted, identity[0])):
+            raise RuntimeError(f"Mount disk slot {disk.slot} before publishing its directories")
+        return host, mounted
+
+    def share_online(self, share, disk):
+        if disk is None:
+            return False
+        try:
+            _, host = self.owned_host(disk)
+        except RuntimeError:
+            return False
+        mounted = mount_at(self.shares / share.name)
+        return bool(mounted and (mounted.device, mounted.root, mounted.source) == (
+            host.device, share.root, host.source,
+        ) and share.flags <= mounted.flags and (share.mode == "ro" or "rw" in mounted.fs_flags))
+
+    def unpublish_share(self, share):
+        target = self.shares / share.name
+        if mount_at(target):
+            unmount(target)
+
+    def publish_share(self, share, disk):
+        self.verify_share_tree()
+        if share.mode == "rw" and disk.mode != "rw":
+            raise ValueError(f"Disk slot {disk.slot} must be mounted read-write for this share")
+        host_path, host = self.owned_host(disk)
+        target = self.shares / share.name
+        staged = self.staging / ("share-" + share.name + ".stage")
+        with verified_directory(host_path, host, share) as source:
+            if self.share_online(share, disk):
+                return
+            self.unpublish_share(share)
+            secure_directory(target, 0)
+            secure_directory(staged, 0o700)
+            publish(source, staged, target, flags=share.flags, expected=(host.device, share.root, host.source))
+        if not self.share_online(share, disk):
+            self.unpublish_share(share)
+            raise RuntimeError(f"Share {share.name} failed the published mount checks")
+
+    def revoke_disk_shares(self, slot):
+        for share in read_shares(self.share_config):
+            if share.slot == slot:
+                self.unpublish_share(share)
+
+    def refresh_shares(self, disks):
+        if self.share_config is None:
+            return True
+        self.verify_share_tree()
+        healthy = True
+        slots = {disk.slot: disk for disk in disks}
+        for share in read_shares(self.share_config):
+            if not mount_at(self.shares / share.name):
+                secure_directory(self.shares / share.name, 0)
+            error = self.staging / ("share-" + share.name + ".error")
+            if share.pending:
+                self.unpublish_share(share)
+                continue
+            disk = slots.get(share.slot)
+            try:
+                if disk is None:
+                    raise RuntimeError(f"Disk slot {share.slot} is not registered")
+                self.owned_host(disk)
+            except RuntimeError as exc:
+                self.unpublish_share(share)
+                replace_file(error, str(exc))
+                continue
+            try:
+                self.publish_share(share, disk)
+                error.unlink(missing_ok=True)
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+                self.unpublish_share(share)
+                replace_file(error, str(exc))
+                healthy = False
+        return healthy
 
     def sync_config(self, desired):
         active = read_config(self.config)
@@ -246,7 +445,8 @@ class Disks:
         if config is not None:
             self.sync_config(read_config(config))
         healthy = True
-        for disk in read_config(self.config):
+        disks = read_config(self.config)
+        for disk in disks:
             error = self.staging / f"{disk.slot}.error"
             try:
                 self.refresh_disk(disk)
@@ -255,7 +455,7 @@ class Disks:
                 print(f"{disk.slot}: {exc}", file=sys.stderr)
                 replace_file(error, str(exc))
                 healthy = False
-        return healthy
+        return self.refresh_shares(disks) and healthy
 
     def refresh_disk(self, disk):
         host = HOST_ROOT / disk.slot
@@ -272,6 +472,7 @@ class Disks:
                 return
             ejected.unlink()
         if mounted and (len(recorded) != 2 or mounted.id != recorded[0]):
+            self.revoke_disk_shares(disk.slot)
             if published:
                 unmount(target)
             raise RuntimeError(f"refusing a mount not created by Nido at {host}")
@@ -284,6 +485,7 @@ class Disks:
                     print(f"{disk.slot}: verified read-only export is online")
                     return
 
+        self.revoke_disk_shares(disk.slot)
         if published:
             unmount(target)
             print(f"{disk.slot}: export is offline")
@@ -327,6 +529,7 @@ class Disks:
         print(f"{disk.slot}: verified read-only export is online")
 
     def remove_disk(self, disk):
+        self.revoke_disk_shares(disk.slot)
         target = self.exports / disk.slot
         if mount_at(target):
             unmount(target)
@@ -376,13 +579,19 @@ class Disks:
                 failed = True
         if failed:
             raise RuntimeError("one or more disks could not be safely unmounted")
-        unmount(self.exports)
+        for tree in reversed(self.trees()):
+            if mount_at(tree):
+                unmount(tree)
         unmount(self.runtime)
 
 
 def main():
     action, config, runtime, gid, *extra = sys.argv[1:]
-    disks = Disks(Path(runtime), int(gid))
+    share_config = None
+    if extra and extra[0] == "--shares":
+        share_config = Path(extra[1])
+        extra = extra[2:]
+    disks = Disks(Path(runtime), int(gid), share_config)
     try:
         with disk_lock(disks.runtime):
             if action == "start":

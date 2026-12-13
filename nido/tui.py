@@ -5,9 +5,11 @@ import sys
 import textwrap
 from pathlib import Path
 
-from nido.cli import disk_row, execute
+from nido.cli import disk_row, execute, share_row
 
 REFRESH_INTERVAL_MS = 2000
+VIEWS = ("disks", "devices", "shares")
+TITLES = {"disks": "Disk slots", "devices": "Devices", "shares": "Shared directories"}
 
 
 class Dashboard:
@@ -33,7 +35,7 @@ class Dashboard:
         if self.view == "devices":
             self.rows = self.call("disk.scan") or []
         elif self.status.get("configured") and not self.status.get("legacy"):
-            self.rows = self.call("disk.list") or []
+            self.rows = self.call("share.list" if self.view == "shares" else "disk.list") or []
         else:
             self.rows = []
         self.selected = min(self.selected, max(0, len(self.rows) - 1))
@@ -51,7 +53,7 @@ class Dashboard:
     def draw(self):
         height, width = self.screen.getmaxyx()
         self.screen.erase()
-        self.write(0, " Nido  /  " + ("Devices" if self.view == "devices" else "Disk slots"), self.keys.A_BOLD)
+        self.write(0, " Nido  /  " + TITLES[self.view], self.keys.A_BOLD)
         node = self.status
         if node.get("legacy"):
             state = "Legacy deployment  |  I to migrate"
@@ -65,6 +67,8 @@ class Dashboard:
 
         if self.view == "devices":
             self.write(4, f"{'DEVICE':<17} {'FILESYSTEM':<11} {'UUID':<36} STATE", self.keys.A_DIM)
+        elif self.view == "shares":
+            self.write(4, f"{'SHARE':<14} {'DISK:DIRECTORY':<20} {'OPENLIST PATH':<16} {'MODE':<4} STATE", self.keys.A_DIM)
         else:
             self.write(4, f"{'SLOT':<14} {'DEVICE':<9} {'HOST':<8} {'OPENLIST':<10} STATUS", self.keys.A_DIM)
         visible = max(0, height - 10)
@@ -74,20 +78,28 @@ class Dashboard:
             if self.view == "devices":
                 used = "mounted" if any(row["mountpoints"]) else "unmounted"
                 text = f"{row['path']:<17} {row['fstype']:<11} {row['uuid']:<36} {used}"
+            elif self.view == "shares":
+                text = share_row(row)
             else:
                 text = disk_row(row)
             self.write(5 + index - start, text, self.keys.A_REVERSE if index == self.selected else 0)
         if not self.rows:
-            self.write(5, "No devices found." if self.view == "devices" else "No disk slots to display.")
+            self.write(5, "No " + TITLES[self.view].lower() + " to display.")
 
-        lines = textwrap.wrap(self.message, width=max(1, width - 1))
+        detail = self.message
+        if not detail and self.view == "shares" and self.rows:
+            detail = self.rows[self.selected].get("error") or ""
+        lines = textwrap.wrap(detail, width=max(1, width - 1))
         for offset, line in enumerate(lines[:2]):
             self.write(height - 4 + offset, line)
         if self.view == "devices":
-            self.write(height - 2, "Up/Down Select   A Register   Tab Disks   R Refresh   Q Quit", self.keys.A_DIM)
+            self.write(height - 2, "Up/Down Select   A Register   Tab Shares   R Refresh   Q Quit", self.keys.A_DIM)
+        elif self.view == "shares":
+            self.write(height - 2, "A Add   E Mode   S Sync OpenList   F Remove   Tab Disks", self.keys.A_DIM)
+            self.write(height - 1, "Up/Down Select   R Refresh   Q Quit", self.keys.A_DIM)
         else:
             self.write(height - 2, "Up/Down Select   A Register   M Mount   U Eject   F Forget", self.keys.A_DIM)
-            self.write(height - 1, "Tab Devices   I Initialize   R Refresh   Q Quit", self.keys.A_DIM)
+            self.write(height - 1, "E Host mode   Tab Devices   I Initialize   R Refresh   Q Quit", self.keys.A_DIM)
         self.screen.refresh()
 
     def ask(self, prompt, default=""):
@@ -134,6 +146,43 @@ class Dashboard:
             self.message = f"Registered {slot}."
             self.view = "disks"
 
+    def add_share(self):
+        slots = [disk["slot"] for disk in self.call("disk.list") or [] if disk["exported"]]
+        if not slots:
+            self.message = "Mount a disk from Disk slots before adding a share."
+            return
+        slot = self.ask("Mounted slot (" + ", ".join(slots) + ")", slots[0] if len(slots) == 1 else "")
+        if slot is None:
+            return
+        if slot not in slots:
+            self.message = "Choose a mounted disk slot."
+            return
+        values = {"slot": slot}
+        for field, label, default in (
+            ("name", "Share name", ""), ("directory", "Disk-relative directory", "."),
+            ("mount_path", "OpenList path", ""), ("mode", "Share mode (ro/rw)", "ro"),
+        ):
+            value = self.ask(label, default)
+            if not value:
+                return
+            values[field] = value
+        if self.call("share.add", **values):
+            self.message = f"Published {values['mount_path']} in OpenList."
+
+    def manage_share(self, key):
+        row = self.rows[self.selected]
+        name = row["name"]
+        if key == "e":
+            mode = self.ask("Share mode (ro/rw)", row["mode"])
+            if mode is not None and self.call("share.mode", name=name, mode=mode):
+                self.message = f"Share {name} set to {mode}."
+        elif key == "s" and self.call("share.sync", name=name):
+            self.message = f"Synchronized {name} with OpenList."
+        elif key == "f" and self.ask(f"Type {name} to remove this share") == name:
+            if self.call("share.remove", name=name):
+                self.message = f"Removed share {name}."
+        self.refresh()
+
     def initialize(self):
         legacy = self.status.get("legacy", False)
         if legacy and self.ask("Type migrate to switch the legacy deployment") != "migrate":
@@ -163,16 +212,27 @@ class Dashboard:
             step = -1 if key == self.keys.KEY_UP else 1
             self.selected = min(max(self.selected + step, 0), max(0, len(self.rows) - 1))
         elif key == "\t":
-            self.view = "devices" if self.view == "disks" else "disks"
+            self.view = VIEWS[(VIEWS.index(self.view) + 1) % len(VIEWS)]
             self.selected = 0
             self.refresh()
         elif key == "r":
             self.refresh()
         elif key == "a":
-            self.register()
+            if self.view == "shares":
+                self.add_share()
+            else:
+                self.register()
             self.refresh()
         elif key == "i":
             self.initialize()
+            self.refresh()
+        elif self.view == "shares" and self.rows and key in ("e", "s", "f"):
+            self.manage_share(key)
+        elif self.view == "disks" and self.rows and key == "e":
+            row = self.rows[self.selected]
+            mode = self.ask("Host mode after safe remount (ro/rw)", row["mode"])
+            if mode is not None and self.call("disk.mode", slot=row["slot"], mode=mode):
+                self.message = f"Host mode for {row['slot']} set to {mode}."
             self.refresh()
         elif self.view == "disks" and self.rows and key in ("m", "u", "f"):
             slot = self.rows[self.selected]["slot"]
