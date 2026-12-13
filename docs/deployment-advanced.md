@@ -261,7 +261,21 @@ TUI 顶部显示「Disk slots」「Devices」「Shared directories」三个标�
 
 升级现有节点时，从包含新版部署文件的节点项目目录执行 `sudo /usr/bin/python3 -m nido node init --no-start` 更新启动脚本，再安排一次 `sudo systemctl restart nido-boot.service`。重启会中断正在运行的播放和传输。新节点初始化时会自动安装共享的 Compose 配置。手动运行 Compose 时，在多盘配置上追加 `deploy/compose.shares.yaml`，并设置 `NIDO_SHARE_EXPORTS` 指向该节点的 `disks/shares` 运行目录。
 
-从 OpenList 管理页面复制实例设置中的 API Token，录入节点的 `/etc/nido/openlist.token`。该令牌在 OpenList 重启后仍可用，具有管理员权限。文件只存一行 token，归 root 所有，权限设为 `0600`。Nido 通过本机 Unix socket 管理自己创建的存储条目。WebDAV 用户的读取、上传、重命名及删除权限仍在 OpenList 中设置。 [OpenList 存储 API](https://openlistteam.github.io/docs/zh/guide/api/admin/storage.html)
+#### 为 Nido 配置 OpenList 管理令牌
+
+在 TUI 或 CLI 中新增共享时，Nido 会通过本机 Unix socket 调用 OpenList 的管理 API，创建对应的存储条目。例如，把盘位里的 `backup` 发布为 `/Backup` 时，Nido 用此令牌向 OpenList 取得创建该条目的权限。Nido 同步或移除自己管理的条目时也会用到它。WebDAV 客户端仍用各自的账号登录，读取和上传权限在 OpenList 的「用户」页设置。 [OpenList 存储 API](https://openlistteam.github.io/docs/zh/guide/api/admin/storage.html)
+
+使用管理员账号登录节点的 OpenList 网页，进入 **管理 → 设置 → 其他设置**，复制 **Token（令牌）**。在节点的终端中执行以下命令，编辑文件时仅粘贴一行令牌。已有文件可直接编辑。文件应归 root 所有，权限为 `0600`。 [OpenList 令牌说明](https://www.oplist.org/configuration/other)
+
+```sh
+sudo test -e /etc/nido/openlist.token ||
+  sudo install -o root -g root -m 0600 /dev/null /etc/nido/openlist.token
+sudoedit /etc/nido/openlist.token
+```
+
+#### 从主机磁盘发布共享
+
+在节点终端访问磁盘时，使用绝对路径 `/mnt/nido-disks/SLOT`，将 `SLOT` 替换为 TUI 显示的盘位名。用 `findmnt --mountpoint /mnt/nido-disks/SLOT` 确认磁盘已挂在该路径。创建测试目录前还需确认挂载为 `rw`，并使用具有目录写权限的 Linux 用户。
 
 以下示例要求 `disk` 已挂载，目录 `Movies` 与 `Backups` 已在盘上建立。
 
