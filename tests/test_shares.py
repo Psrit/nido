@@ -86,3 +86,16 @@ class ShareTests(unittest.TestCase):
             call("share.add", **expected),
         ])
         self.assertEqual(dashboard.draw.call_count, 2)
+
+    def test_directory_browser_recognizes_backspace_from_different_terminals(self):
+        keys = Mock(A_BOLD=1, A_DIM=2, A_REVERSE=4, KEY_BACKSPACE=263, KEY_LEFT=260)
+        screen = Mock()
+        screen.getmaxyx.return_value = (24, 80)
+        dashboard = Dashboard(screen, keys, Mock())
+        for key in (keys.KEY_BACKSPACE, "\b", "\x7f"):
+            with self.subTest(key=key):
+                screen.get_wch.return_value = key
+                self.assertEqual(
+                    dashboard.modal_rows("Choose a folder", "/", ["Select this folder"], "", backspace_back=True),
+                    (keys.KEY_LEFT, 0),
+                )

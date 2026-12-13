@@ -180,7 +180,8 @@ class Dashboard:
                 self.message = ""
                 return value
 
-    def modal_rows(self, title, context, rows, help_text, *, selected=0, radio=False, detail=""):
+    def modal_rows(self, title, context, rows, help_text, *, selected=0, radio=False, detail="",
+                   backspace_back=False):
         self.screen.timeout(-1)
         try:
             while True:
@@ -202,6 +203,8 @@ class Dashboard:
                 if key in (self.keys.KEY_UP, self.keys.KEY_DOWN):
                     delta = 1 if key == self.keys.KEY_DOWN else -1
                     selected = max(0, min(len(rows) - 1, selected + delta))
+                elif backspace_back and key in (self.keys.KEY_BACKSPACE, "\b", "\x7f"):
+                    return self.keys.KEY_LEFT, selected
                 elif key in ("\n", "\r", self.keys.KEY_ENTER, self.keys.KEY_LEFT,
                              self.keys.KEY_RIGHT, " ", "\x1b"):
                     return key, selected
@@ -227,7 +230,7 @@ class Dashboard:
             if entry is None:
                 key, root_index = self.modal_rows("Choose a folder", "Mounted disks and authorized local directories",
                                                   labels, "↑/↓ Move   Enter Open   Space Select   Esc Cancel",
-                                                  selected=root_index)
+                                                  selected=root_index, backspace_back=True)
                 if key == "\x1b" or key == self.keys.KEY_LEFT:
                     return None
                 entry = sources[root_index]
@@ -242,7 +245,8 @@ class Dashboard:
             context = str(Path(entry["path"]).joinpath(*parts))
             key, selected = self.modal_rows("Choose a folder", context,
                                              ["Select this folder", *("▸ " + child for child in children)],
-                                             "↑/↓ Move   Enter Open   Space Select   ← Back   Esc Cancel")
+                                             "↑/↓ Move   Enter Open   Space Select   ←/Bksp Back   Esc Cancel",
+                                             backspace_back=True)
             if key == "\x1b":
                 return None
             if key == self.keys.KEY_LEFT:
