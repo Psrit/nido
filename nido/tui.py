@@ -11,6 +11,21 @@ from nido.cli import disk_row, execute, share_row
 REFRESH_INTERVAL_MS = 2000
 VIEWS = ("disks", "devices", "shares")
 TITLES = {"disks": "Disk slots", "devices": "Devices", "shares": "Shared directories"}
+COMPACT_TITLES = {"disks": "Disks", "devices": "Devices", "shares": "Shares"}
+COMMON_KEYS = ("↑/↓  Select a row", "Tab  Switch tabs", "R  Refresh", "I  Initialize or migrate the node", "Q  Quit")
+TAB_KEYS = {
+    "disks": ("A  Register a disk", "M  Mount the selected disk", "U  Safely eject the disk",
+              "F  Forget the disk registration", "E  Change the host mount mode"),
+    "devices": ("A  Register the selected device as a disk slot",),
+    "shares": ("A  Add a shared directory", "E  Change access mode", "S  Sync the share with OpenList",
+               "F  Remove the share", "Folder browser",
+               "↑/↓  Move   →/Enter  Open   Space  Select   ←/Bksp  Back", "Esc  Cancel folder selection"),
+}
+TAB_SHORTCUTS = {
+    "disks": "A Register   M Mount   U Eject   F Forget   E Host mode",
+    "devices": "A Register selected device",
+    "shares": "A Add   E Mode   S Sync OpenList   F Remove",
+}
 
 
 class Dashboard:
@@ -24,6 +39,8 @@ class Dashboard:
         self.view = "disks"
         self.selected = 0
         self.accent = 0
+        self.help_open = False
+        self.help_offset = 0
 
     def call(self, action, **kwargs):
         result = execute(self.node, action, **kwargs)
@@ -42,20 +59,44 @@ class Dashboard:
             self.rows = []
         self.selected = min(self.selected, max(0, len(self.rows) - 1))
 
-    def write(self, y, value, style=0):
+    def write(self, y, value, style=0, *, column=0):
         height, width = self.screen.getmaxyx()
-        if 0 <= y < height and width > 1:
+        if 0 <= y < height and column < width - 1:
             cleaned = "".join(character if character.isprintable() else " " for character in value)
             try:
-                self.screen.addnstr(y, 0, cleaned, width - 1, style)
+                self.screen.addnstr(y, column, cleaned, width - column - 1, style)
             except self.keys.error:
                 # The terminal may resize or wrap a wide character during drawing.
                 pass
 
+    def draw_tabs(self, width):
+        self.write(0, " Nido", self.keys.A_BOLD | self.accent)
+        titles = TITLES if width >= 47 else COMPACT_TITLES
+        column = 1
+        for view in VIEWS:
+            label = " " + titles[view] + " "
+            style = self.keys.A_BOLD | self.keys.A_REVERSE if view == self.view else self.keys.A_DIM
+            self.write(1, label, style, column=column)
+            column += len(label) + 1
+
+    def draw_help(self, height, width):
+        self.write(3, " " + TITLES[self.view] + " help", self.keys.A_BOLD)
+        items = (*TAB_KEYS[self.view], "", *COMMON_KEYS)
+        lines = [line for item in items for line in (textwrap.wrap(item, max(1, width - 3)) or [""])]
+        visible = max(0, height - 7)
+        self.help_offset = min(self.help_offset, max(0, len(lines) - visible))
+        for index, line in enumerate(lines[self.help_offset:self.help_offset + visible], start=4):
+            self.write(index, " " + line)
+        self.write(height - 2, "H/Esc Close   ↑/↓ Scroll   Tab Switch", self.keys.A_DIM)
+
     def draw(self):
         height, width = self.screen.getmaxyx()
         self.screen.erase()
-        self.write(0, " Nido  /  " + TITLES[self.view], self.keys.A_BOLD)
+        self.draw_tabs(width)
+        if self.help_open:
+            self.draw_help(height, width)
+            self.screen.refresh()
+            return
         node = self.status
         if node.get("legacy"):
             state = "Legacy deployment  |  I to migrate"
@@ -94,14 +135,8 @@ class Dashboard:
         lines = textwrap.wrap(detail, width=max(1, width - 1))
         for offset, line in enumerate(lines[:2]):
             self.write(height - 4 + offset, line)
-        if self.view == "devices":
-            self.write(height - 2, "Up/Down Select   A Register   Tab Shares   R Refresh   Q Quit", self.keys.A_DIM)
-        elif self.view == "shares":
-            self.write(height - 2, "A Add   E Mode   S Sync OpenList   F Remove   Tab Disks", self.keys.A_DIM)
-            self.write(height - 1, "Up/Down Select   R Refresh   Q Quit", self.keys.A_DIM)
-        else:
-            self.write(height - 2, "Up/Down Select   A Register   M Mount   U Eject   F Forget", self.keys.A_DIM)
-            self.write(height - 1, "E Host mode   Tab Devices   I Initialize   R Refresh   Q Quit", self.keys.A_DIM)
+        self.write(height - 2, TAB_SHORTCUTS[self.view], self.keys.A_DIM)
+        self.write(height - 1, "↑/↓ Select   Tab Switch   H Help   R Refresh   Q Quit", self.keys.A_DIM)
         self.screen.refresh()
 
     def ask(self, prompt, default=""):
@@ -229,7 +264,7 @@ class Dashboard:
         while True:
             if entry is None:
                 key, root_index = self.modal_rows("Choose a folder", "Mounted disks and authorized local directories",
-                                                  labels, "↑/↓ Move   Enter Open   Space Select   Esc Cancel",
+                                                  labels, "↑/↓ Move   →/Enter Open   Space Select   Esc Cancel",
                                                   selected=root_index, backspace_back=True)
                 if key == "\x1b" or key == self.keys.KEY_LEFT:
                     return None
@@ -245,7 +280,7 @@ class Dashboard:
             context = str(Path(entry["path"]).joinpath(*parts))
             key, selected = self.modal_rows("Choose a folder", context,
                                              ["Select this folder", *("▸ " + child for child in children)],
-                                             "↑/↓ Move   Enter Open   Space Select   ←/Bksp Back   Esc Cancel",
+                                             "↑/↓ Move   →/Enter Open   Space Select   ←/Bksp Back   Esc Cancel",
                                              backspace_back=True)
             if key == "\x1b":
                 return None
@@ -313,13 +348,22 @@ class Dashboard:
             self.message = "Node initialized."
 
     def handle(self, key):
-        if key in (self.keys.KEY_UP, self.keys.KEY_DOWN):
-            step = -1 if key == self.keys.KEY_UP else 1
-            self.selected = min(max(self.selected + step, 0), max(0, len(self.rows) - 1))
-        elif key == "\t":
+        if key == "\t":
             self.view = VIEWS[(VIEWS.index(self.view) + 1) % len(VIEWS)]
             self.selected = 0
+            self.help_offset = 0
             self.refresh()
+        elif key == "h" or (self.help_open and key == "\x1b"):
+            self.help_open = not self.help_open
+            self.help_offset = 0
+        elif key in (self.keys.KEY_UP, self.keys.KEY_DOWN):
+            step = -1 if key == self.keys.KEY_UP else 1
+            if self.help_open:
+                self.help_offset = max(0, self.help_offset + step)
+            else:
+                self.selected = min(max(self.selected + step, 0), max(0, len(self.rows) - 1))
+        elif self.help_open:
+            return
         elif key == "r":
             self.refresh()
         elif key == "a":
