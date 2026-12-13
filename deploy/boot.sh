@@ -41,15 +41,18 @@ compose() {
     if [ "${NIDO_OFFLINE:-no}" = yes ]; then
         set -- -f deploy/compose.offline.yaml "$@"
     fi
+    set -- docker --host unix:///run/docker.sock compose --project-name "$NIDO_PROJECT_NAME" \
+        -f deploy/compose.yaml "$@"
+    if [ -n "${NIDO_OPENLIST_IMAGE:-}" ]; then
+        set -- NIDO_OPENLIST_IMAGE="$NIDO_OPENLIST_IMAGE" "$@"
+    fi
     as_operator env \
         NIDO_SERVE_UID="$uid" NIDO_SERVE_GID="$gid" \
         NIDO_SERVE_IMAGE="${NIDO_SERVE_IMAGE:-}" \
-        NIDO_OPENLIST_IMAGE="${NIDO_OPENLIST_IMAGE:-}" \
         NIDO_LOCALDISK_MOUNT="${NIDO_LOCALDISK_MOUNT:-}" NIDO_LOCALDISK_IDENTITY="$disk_identity" \
         NIDO_DISK_EXPORTS="$state_dir/disks/exports" \
         NIDO_SHARE_EXPORTS="$state_dir/disks/shares" \
-        docker --host unix:///run/docker.sock compose --project-name "$NIDO_PROJECT_NAME" \
-        -f deploy/compose.yaml "$@"
+        "$@"
 }
 
 disk_generation() {
