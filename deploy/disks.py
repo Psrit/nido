@@ -393,8 +393,8 @@ class Disks:
         tree = mount_at(self.runtime)
         if not tree or tree.source != "nido-disk-tree" or tree.propagation:
             raise RuntimeError("Nido disk mount tree is unavailable")
-        if mount_at(self.runtime / "exports"):
-            raise RuntimeError("Stop the legacy disk service before upgrading Nido.")
+        if any(Path(target).parent == self.runtime and Path(target) != self.shares for target, _ in mounts()):
+            raise RuntimeError("Unexpected mount in the Nido runtime directory")
 
     def trees(self):
         return [self.shares] if self.share_config is not None else []

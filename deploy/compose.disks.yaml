@@ -1,3 +1,0 @@
-# Older installed boot helpers reference this file even during compose stop.
-# Keep it loadable during upgrades without binding any disk into OpenList.
-services: {}

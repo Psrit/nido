@@ -19,7 +19,7 @@ AGENTS
 
 - [部署手册](docs/deployment.md) 从空白 Linux 主机建立 WebDAV 节点，挂载和卸载本地盘与云盘。
 - [配置管理](docs/configuration.md) 用 TOML 规划磁盘和共享，检查并应用变更。
-- [进阶部署](docs/deployment-advanced.md) 离线安装、镜像升级回退、旧版迁移和节点命令参考。
+- [进阶部署](docs/deployment-advanced.md) 离线安装、镜像升级回退、节点命令参考。
 - [使用指南](docs/user-guide.md) 接入播放器，管理磁盘，排查目录加载或播放问题。
 
 ## 开发与验收

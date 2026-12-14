@@ -21,7 +21,6 @@ COMMANDS = {
     "disk.list": "list_disks",
     "disk.unmount": "disk_unmount",
     "share.list": "list_shares",
-    "share.adopt": "adopt_share",
     "share.sources": "share_sources",
     "share.browse": "browse_share_source",
     "share.allow-root": "allow_share_root",
@@ -75,7 +74,6 @@ def parser():
     init.add_argument("--offline", action="store_true", help="use the preloaded offline images")
     init.add_argument("--serve-image", help="local Caddy image tag")
     init.add_argument("--no-start", action="store_true", help="install the units without starting services")
-    init.add_argument("--migrate-legacy", action="store_true", help="migrate legacy node settings and retire automatic disk exports")
     add_action(setup, "status", "show the current node and timer state", "node.status")
 
     disk = groups.add_parser("disk", help="manage disk slots")
@@ -104,11 +102,6 @@ def parser():
     add.add_argument("mount_path", help="OpenList path, for example /Backup")
     add.add_argument("--mode", default="ro", choices=("ro", "rw"), help="container access mode (default ro)")
     add.add_argument("--source", choices=("disk", "local"), default="disk")
-    adopt = add_action(sharing, "adopt", "preview migration of a legacy whole-disk Local storage", "share.adopt")
-    adopt.add_argument("name")
-    adopt.add_argument("slot")
-    adopt.add_argument("mount_path")
-    adopt.add_argument("--yes", action="store_true", help="migrate in place as a read-only root share")
     add_action(sharing, "sync", "retry publishing a registered share and its OpenList entry", "share.sync").add_argument("name")
     share_mode = add_action(sharing, "mode", "change the share's container access mode", "share.mode")
     share_mode.add_argument("name")

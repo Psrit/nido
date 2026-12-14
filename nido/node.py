@@ -83,42 +83,29 @@ class Storage:
     def state(self, unit):
         return command("systemctl", "show", "--property=ActiveState", "--value", unit)
 
-    def automatic_exports(self):
-        helper = self.helpers / "boot.sh"
-        return helper.is_file() and "NIDO_DISK_EXPORTS" in helper.read_text(encoding="utf-8")
-
     def status(self):
         require_linux()
         config = settings(self.env)
         return {
             "configured": bool(config),
-            "legacy": bool(config) and (not config.get("NIDO_DISKS_CONFIG") or self.automatic_exports()),
             "project": config.get("NIDO_PROJECT_NAME"),
             "service": self.state(BOOT_UNIT),
             "timer": self.state(TIMER),
         }
 
     def initialize(self, project_dir, operator=None, project_name=None, offline=False,
-                   serve_image=None, no_start=False, migrate_legacy=False):
+                   serve_image=None, no_start=False):
         require_linux(root=True)
         self.etc.mkdir(mode=0o755, exist_ok=True)
         with disks.file_lock(self.etc / "init.lock"):
-            return self.install(project_dir, operator, project_name, offline, serve_image,
-                                no_start, migrate_legacy)
+            return self.install(project_dir, operator, project_name, offline, serve_image, no_start)
 
-    def install(self, project_dir, operator, project_name, offline, serve_image, no_start, migrate_legacy):
+    def install(self, project_dir, operator, project_name, offline, serve_image, no_start):
         import pwd
 
         previous = settings(self.env)
-        legacy = bool(previous) and not previous.get("NIDO_DISKS_CONFIG")
-        automatic = bool(previous) and self.automatic_exports()
-        if (legacy or automatic) and not migrate_legacy:
-            raise CommandError("Automatic disk exports will be retired. Review share adopt and pass --migrate-legacy.",
-                               "migration_required")
-        if automatic and not legacy and (self.state(BOOT_UNIT) != "inactive" or disks.mount_at(self.runtime)):
-            raise CommandError("Stop the old nido-boot.service and check its mounts before migrating.", "busy")
-        if self.env.exists() and not previous:
-            raise CommandError(f"Cannot read a Nido configuration from {self.env}.", "invalid_config")
+        if self.env.exists() and not previous.get("NIDO_DISKS_CONFIG"):
+            raise CommandError(f"Missing NIDO_DISKS_CONFIG in {self.env}.", "invalid_config")
 
         project_dir = Path(project_dir or previous.get("NIDO_PROJECT_DIR") or Path.cwd()).resolve(strict=True)
         operator = operator or previous.get("NIDO_RUN_USER") or os.environ.get("SUDO_USER")
@@ -140,37 +127,23 @@ class Storage:
         source = project_dir / "deploy"
         files = {name: (source / name).read_text(encoding="utf-8") for name in SOURCE_FILES}
         config_path = Path(previous.get("NIDO_DISKS_CONFIG") or self.etc / "disks.conf")
-        if legacy:
-            uuid = previous.get("NIDO_LOCALDISK_UUID", "")
-            records = disks.parse_config(f"disk {uuid} ntfs ro\n", self.env)
-            if config_path.exists() and disks.read_config(config_path) != records:
-                raise CommandError("The target disk configuration already contains different entries.", "conflict")
-        elif config_path.exists():
-            records = disks.read_config(config_path)
-        else:
-            records = []
-
         if not (source / "sample").is_dir():
             command("runuser", "-u", operator, "--", "mkdir", "-p", source / "sample")
         self.helpers.mkdir(mode=0o755, exist_ok=True)
-        if legacy:
-            if command("systemctl", "show", "--property=LoadState", "--value", BOOT_UNIT) != "not-found":
-                command("systemctl", "stop", BOOT_UNIT, timeout=70)
-            mountpoint = previous.get("NIDO_LOCALDISK_MOUNT")
-            if mountpoint and disks.mount_at(Path(mountpoint)):
-                raise CommandError("The legacy mount is still active. Safely unmount it before retrying.", "busy")
-
         with self.lock():
-            if not config_path.exists():
-                disks.write_config(config_path, records)
+            if disks.mount_at(self.runtime):
+                backend = disks.Disks(self.runtime, 0, config_path.with_name("shares.json"))
+                backend.verify_tree()
+                backend.verify_share_tree()
+            if config_path.exists():
+                disks.read_config(config_path)
+            else:
+                disks.write_config(config_path, [])
             for name in HELPERS:
                 disks.replace_file(self.helpers / name, files[name], 0o755)
             for name in UNITS:
                 disks.replace_file(self.units / name, files[name], 0o644)
-            if legacy:
-                original = self.env.read_text().rstrip("\n") + "\n"
-                disks.replace_file(self.env, original + environment_line("NIDO_DISKS_CONFIG", str(config_path)))
-            elif not previous:
+            if not previous:
                 config = {
                     "NIDO_RUN_USER": operator, "NIDO_PROJECT_DIR": str(project_dir),
                     "NIDO_PROJECT_NAME": project_name, "NIDO_DISKS_CONFIG": str(config_path),
@@ -192,8 +165,8 @@ class Storage:
         config = settings(self.env)
         if not config:
             raise CommandError("Initialize this node with nido node init.", "not_initialized")
-        if not config.get("NIDO_DISKS_CONFIG") or self.automatic_exports():
-            raise CommandError("Migrate the legacy node to manage its disks through Nido.", "migration_required")
+        if not config.get("NIDO_DISKS_CONFIG"):
+            raise CommandError(f"Missing NIDO_DISKS_CONFIG in {self.env}.", "invalid_config")
         return Path(config["NIDO_DISKS_CONFIG"])
 
     def scan(self):
@@ -492,11 +465,11 @@ awk -v path="$1" -v mode="$2" '$5 == path {
             roots = disks.read_local_roots(backend.roots_config)
             return [self.share_status(backend, registered, roots, share) for share in shares]
 
-    def activate_share(self, backend, shares, share, source, publish_entry, entry):
+    def activate_share(self, backend, shares, share, source, api, entry):
         try:
             backend.publish_share(share, source)
             self.verify_container_share(share)
-            publish_entry(share, entry)
+            api.ensure(share, entry)
             if share.pending:
                 online = replace(share, pending=False)
                 disks.write_shares(backend.share_config, [online if item == share else item for item in shares])
@@ -509,13 +482,6 @@ awk -v path="$1" -v mode="$2" '$5 == path {
         return share
 
     def add_share(self, name, slot, directory, mount_path, mode="ro", source="disk", expected_path=None):
-        return self._register_share(name, slot, directory, mount_path, mode, source, expected_path)
-
-    def adopt_share(self, name, slot, mount_path, yes=False):
-        return self._register_share(name, slot, ".", mount_path, "ro", "disk", None, adopt=True, preview=not yes)
-
-    def _register_share(self, name, slot, directory, mount_path, mode, source, expected_path,
-                        *, adopt=False, preview=False):
         require_linux(root=True)
         with self.lock():
             backend, registered, shares = self.share_context()
@@ -535,20 +501,8 @@ awk -v path="$1" -v mode="$2" '$5 == path {
             with backend.source_directory(selected, directory, mode):
                 pass
             api = self.openlist()
+            entry = api.owned(share, api.storages())
             existing = next((item for item in shares if item.name == name), None)
-            if adopt:
-                entry = api.adoption(share)
-                old, update = entry
-                if update is None and existing is None:
-                    raise CommandError("Storage is already marked as managed without a matching registration.", "conflict")
-                if update and existing and not existing.pending:
-                    raise CommandError("An active share cannot adopt another storage.", "conflict")
-                if preview:
-                    return {"name": name, "slot": slot, "mode": mode, "mount_path": mount_path,
-                            "storage_id": old["id"], "container_path": share.container_path,
-                            "action": "adopt" if update else "already managed"}
-            else:
-                entry = api.owned(share, api.storages())
             if existing is None:
                 share = replace(share, pending=True)
                 shares.append(share)
@@ -556,11 +510,9 @@ awk -v path="$1" -v mode="$2" '$5 == path {
             else:
                 share = existing
             try:
-                publish_entry = api.adopt if adopt else api.ensure
-                share = self.activate_share(backend, shares, share, selected, publish_entry, entry)
+                share = self.activate_share(backend, shares, share, selected, api, entry)
             except (CommandError, RuntimeError, OSError, ValueError, subprocess.SubprocessError) as exc:
-                retry = "share adopt" if adopt else "share sync"
-                raise CommandError(f"Share {name} is registered but activation failed: {exc} Retry with {retry}.",
+                raise CommandError(f"Share {name} is registered but activation failed: {exc}. Retry with share sync.",
                                    "share_pending") from exc
             return self.share_status(backend, registered, roots, share)
 
@@ -572,7 +524,7 @@ awk -v path="$1" -v mode="$2" '$5 == path {
             roots = disks.read_local_roots(backend.roots_config)
             source = backend.share_source(share, registered, roots)
             api = self.openlist()
-            share = self.activate_share(backend, shares, share, source, api.ensure, api.owned(share, api.storages()))
+            share = self.activate_share(backend, shares, share, source, api, api.owned(share, api.storages()))
             return self.share_status(backend, registered, roots, share)
 
     def share_mode(self, name, mode):
@@ -681,7 +633,6 @@ class Node(Storage):
     forget = managed(Storage.forget)
     disk_mode = managed(Storage.disk_mode)
     add_share = managed(Storage.add_share)
-    _confirm_adoption = managed(Storage.adopt_share)
     remove_share = managed(Storage.remove_share)
     share_mode = managed(Storage.share_mode)
 
@@ -690,13 +641,6 @@ class Node(Storage):
     sync_share = serialized(Storage.sync_share)
     allow_share_root = serialized(Storage.allow_share_root)
     revoke_share_root = serialized(Storage.revoke_share_root)
-
-    def adopt_share(self, name, slot, mount_path, yes=False):
-        if yes:
-            return self._confirm_adoption(name, slot, mount_path, yes=True)
-        require_linux(root=True)
-        with self.session(shared=True):
-            return super().adopt_share(name, slot, mount_path)
 
     def session(self, *, shared=False):
         if not self.etc.is_dir():

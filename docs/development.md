@@ -29,7 +29,7 @@ sudo unshare --mount --propagation private env PYTHONPATH=. python3 tests/mount_
 sudo unshare --mount --propagation private env PYTHONPATH=. python3 tests/disk_smoke.py
 ```
 
-盘位 JSON 中的 `verified` 表示宿主机身份和模式校验通过。新版移除了盘位的 `exported` 和 `container_path` 字段。需要检查发布状态时，请在 `share list` 中按来源和共享名读取 `published`、`container_path` 和 `mode`。`compose.disks.yaml` 是供已安装的旧脚本执行停止操作时加载的空文件，现行启动脚本只挂载共享树。
+盘位 JSON 中的 `verified` 表示宿主机身份和模式校验通过。需要检查发布状态时，请在 `share list` 中按来源和共享名读取 `published`、`container_path` 和 `mode`。启动脚本只挂载共享树。
 
 `nido.cli.execute` 给 CLI、TUI 和 Python 调用者提供相同的版本化结果。`nido.config` 解析和生成 TOML，`nido.reconcile` 比较期望配置和节点状态。`Node` 在配置目录上加会话锁，单项登记写回配置，批量应用复用 `Storage` 的操作并保留手写 TOML。刷新服务只使用磁盘锁，调用 systemd reload 前必须释放它。
 
@@ -64,7 +64,7 @@ Nido 的 `deploy/build-openlist-aliyun.sh` 固定 fork 提交、Go 版本和前�
 | 阶段 | 状态与验证重点 |
 | --- | --- |
 | 当前运行基线 | 已在部署主机验证 Compose 私有部署、硬盘只读接入、缺盘保护和开机恢复。节点 CLI、TUI 和多盘热插拔已有实现。阿里云盘驱动已通过 Infuse、Nova 播放测试。 |
-| 管理完善 | [配置管理](configuration.md)已实现 TOML 校验、诊断、计划和受控应用。下一步在真实节点核对迁移与幂等性，继续验证实物多盘和长时间播放。 |
+| 管理完善 | [配置管理](configuration.md)已实现 TOML 校验、诊断、计划和受控应用。下一步在真实节点核对共享发布与幂等性，继续验证实物多盘和长时间播放。 |
 | 生命周期 | 验证状态备份恢复、跨主机迁移、镜像升级回退、证书续期及自定义域名。 |
 
 各功能的验收范围见[项目状态](project-status.md)。长期计划见[Phase 0 调查与实施计划](phase-0.md#实施顺序与验收)。

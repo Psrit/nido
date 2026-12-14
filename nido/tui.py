@@ -14,7 +14,7 @@ VIEWS = ("disks", "devices", "shares")
 TITLES = {"disks": "Disk slots", "devices": "Devices", "shares": "Shared directories"}
 COMPACT_TITLES = {"disks": "Disks", "devices": "Devices", "shares": "Shares"}
 COMMON_KEYS = (
-    "↑/↓  Select a row", "Tab  Switch tabs", "R  Refresh", "I  Initialize or migrate the node", "Q  Quit",
+    "↑/↓  Select a row", "Tab  Switch tabs", "R  Refresh", "I  Initialize the node", "Q  Quit",
     "", "Disk and share registrations update /etc/nido/nido.toml.",
     "After manual edits, review nido plan before running nido apply --yes.",
 )
@@ -60,7 +60,7 @@ class Dashboard:
         self.status = self.call("node.status") or {}
         if self.view == "devices":
             self.rows = self.call("disk.scan") or []
-        elif self.status.get("configured") and not self.status.get("legacy"):
+        elif self.status.get("configured"):
             self.rows = self.call("share.list" if self.view == "shares" else "disk.list") or []
         else:
             self.rows = []
@@ -105,9 +105,7 @@ class Dashboard:
             self.screen.refresh()
             return
         node = self.status
-        if node.get("legacy"):
-            state = "Legacy deployment  |  I to migrate"
-        elif node.get("configured"):
+        if node.get("configured"):
             state = f"Project {node['project'] or '-'}  |  Service {node['service']}  |  Timer {node['timer']}"
         elif node:
             state = "I to initialize the node"
@@ -331,9 +329,6 @@ class Dashboard:
         self.refresh()
 
     def initialize(self):
-        legacy = self.status.get("legacy", False)
-        if legacy and self.ask("Type migrate to switch the legacy deployment") != "migrate":
-            return
         arguments = {"project_dir": None}
         if not self.status.get("configured"):
             project = self.ask("Nido checkout", str(Path.cwd()))
@@ -351,7 +346,7 @@ class Dashboard:
                 if not image:
                     return
                 arguments["serve_image"] = image
-        if self.call("node.init", **arguments, migrate_legacy=legacy):
+        if self.call("node.init", **arguments):
             self.message = "Node initialized."
 
     def handle(self, key):

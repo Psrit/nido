@@ -1,6 +1,6 @@
 # 进阶部署
 
-[部署手册](deployment.md)覆盖首次安装与日常挂载。本页用于离线安装、构建和切换镜像、迁移已有节点、验证网络和查询命令接口。
+[部署手册](deployment.md)覆盖首次安装与日常挂载。本页用于离线安装、构建和切换镜像、验证网络和查询命令接口。
 
 ## 部署环境与运行结构
 
@@ -160,43 +160,6 @@ tailscale serve status
 
 `nido-boot.service` 按 UUID 和文件系统类型挂载已登记磁盘，核对挂载 ID、内核设备代次和权限。只有显式共享的目录才会发布到 `/run/nido-shares/<共享名>`。OpenList 通过 Compose 的 `rslave` 挂载接收变化。磁盘缺失或校验失败时，该盘的共享离线，其他来源仍可使用。
 
-### 迁移旧的整盘出口
-
-旧版在 OpenList 中使用 `/run/nido-localdisk/<盘位>`。新版支持将这些条目原地转成只读根共享。每个旧入口单独确认，Nido 不会根据盘位自动创建共享。已有普通共享、账号、云盘和状态卷继续使用。若整盘从未在 OpenList 发布，跳过接管命令。
-
-1. 在旧版仍运行时，核对需要保留的 Local 存储路径、盘位、UUID 和账号根路径。备份节点配置、项目部署参数及 OpenList 状态卷，保留旧版代码。确认[管理令牌](#为-nido-配置-openlist-管理令牌)可用。安排维护窗口并结束播放和写入。
-2. 在更新项目文件之前，先让旧版正常停止。若停止失败或仍有挂载，请排除占用并确认正常卸载后再继续。
-
-```sh
-sudo systemctl stop nido-disk-refresh.timer nido-boot.service
-findmnt --mountpoint /run/nido-boot/disks
-findmnt --mountpoint /mnt/nido-disks/disk
-```
-
-3. 在原项目目录更新代码和部署文件，保留部署参数和运行数据。如果使用独立安装的 `nido`，也要更新那个 CLI。以下命令从项目目录运行。早期单盘节点会把原 NTFS 盘导入只读盘位 `disk`，已有多盘登记保留原模式。启动会移除容器原有的整盘绑定，可能重建 OpenList 一次。原来的整盘入口在接管完成之前暂时不可用。
-
-```sh
-sudo /usr/bin/python3 -m nido node init --migrate-legacy
-sudo /usr/bin/python3 -m nido disk list
-sudo /usr/bin/python3 -m nido share list
-```
-
-4. 以盘位 `disk` 和旧入口 `/LocalDisk` 为例，先预览，核对存储 ID、路径和新共享名 `localdisk`。只有启用的 Local 条目且根目录恰好指向该旧盘位时才允许接管。路径被占用、来源不匹配或磁盘未验证时先解决问题，不要删除原条目。
-
-```sh
-sudo /usr/bin/python3 -m nido share adopt localdisk disk /LocalDisk
-```
-
-5. 确认后执行。命令以只读模式发布盘根，验证容器可读，再原地更新 OpenList 的根目录和管理标记。存储 ID 和访问路径保持不变，原备注保留在标记下方。对应共享写入 TOML，无需预先手填。多块盘分别操作，最后用原账号复测 WebDAV。
-
-```sh
-sudo /usr/bin/python3 -m nido share adopt localdisk disk /LocalDisk --yes
-sudo /usr/bin/python3 -m nido doctor
-sudo /usr/bin/python3 -m nido plan
-```
-
-如果中途失败，先检查磁盘、令牌和容器访问权限，重新预览后重试同一条接管命令。更新已生效但结果未确认时，重试会复用原条目。不要用 `share add` 覆盖旧路径。若必须回退，停用新版服务，恢复同一时间的项目、节点配置、启动脚本和 OpenList 状态卷后再启动旧版。恢复状态卷会回退备份之后的账号和存储配置变更。
-
 ### 多盘与热插拔
 
 单盘和多盘使用相同的命令。每块盘先以 `ro` 登记，挂载点为 `/mnt/nido-disks/<盘位>`。需要写入时再调整宿主机和相应共享的模式。定时器每隔约 10 秒刷新设备和共享。排查时查看 `systemctl status nido-boot.service`、`systemctl list-timers nido-disk-refresh.timer` 和 `journalctl -b -u nido-boot.service`。
@@ -217,7 +180,7 @@ sudo /usr/bin/python3 -m nido node init --project-dir "$PWD" --operator YOUR_LIN
 sudo /usr/bin/python3 -m nido tui
 ```
 
-初始化安装 systemd 单元和磁盘管理脚本，并启动 OpenList、Caddy 和刷新计时器。服务复用本地镜像，按上文的 Compose 安装说明预先准备镜像。使用预载镜像的节点可传入 `--offline --serve-image YOUR_LOCAL_CADDY_IMAGE`。用 `--no-start` 可仅安装配置和单元。旧节点先按[整盘出口迁移说明](#迁移旧的整盘出口)升级。已配置节点会保留其项目、镜像设置和磁盘登记。
+初始化安装 systemd 单元和磁盘管理脚本，并启动 OpenList、Caddy 和刷新计时器。服务复用本地镜像，按上文的 Compose 安装说明预先准备镜像。使用预载镜像的节点可传入 `--offline --serve-image YOUR_LOCAL_CADDY_IMAGE`。用 `--no-start` 可仅安装配置和单元。已配置节点会保留其项目、镜像设置和磁盘登记。
 
 需要独立的 `nido` 可执行文件时，可以用 `uv pip install --python /opt/nido-cli/bin/python .` 安装到已创建的 root 管理虚拟环境，随后运行 `sudo /opt/nido-cli/bin/nido`。
 
@@ -246,7 +209,7 @@ TUI 顶部显示「Disk slots」「Devices」「Shared directories」三个标�
 
 共享可来自已挂载的磁盘，也可来自节点管理员显式授权的本机目录。每个共享有自己的 OpenList 路径和挂载模式。共享默认只读，要开放读写时，来源必须允许读写，底层文件系统也必须以 `rw` 挂载，并允许 OpenList 的 Linux 用户访问对应目录。整盘共享和子目录共享均可在「Shared directories」中按 `E` 修改模式。
 
-用 `nido share add localdisk disk . /LocalDisk` 发布整个盘位，`.` 代表来源根目录。若该路径已经由旧版挂载，请使用[接管命令](#迁移旧的整盘出口)。手动运行 Compose 时使用 `deploy/compose.shares.yaml`，将 `NIDO_SHARE_EXPORTS` 指向节点的 `disks/shares` 运行目录。
+用 `nido share add localdisk disk . /LocalDisk` 发布整个盘位，`.` 代表来源根目录。如果该路径已被占用，Nido 会拒绝创建共享。手动运行 Compose 时使用 `deploy/compose.shares.yaml`，将 `NIDO_SHARE_EXPORTS` 指向节点的 `disks/shares` 运行目录。
 
 #### 为 Nido 配置 OpenList 管理令牌
 

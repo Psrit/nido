@@ -51,7 +51,7 @@ sudo /usr/bin/python3 -m nido node status
 curl --fail --noproxy '*' --unix-socket deploy/serve-run/openlist.sock http://localhost/ -o /dev/null
 ```
 
-通过 `node status` 确认启动服务和磁盘计时器均处于活动状态，最后一个命令应成功退出。已有节点升级或迁移请参阅[进阶部署](deployment-advanced.md#开机自动恢复)。
+通过 `node status` 确认启动服务和磁盘计时器均处于活动状态，最后一个命令应成功退出。开机恢复机制请参阅[进阶部署](deployment-advanced.md#开机自动恢复)。
 
 初始化会创建或保留 `/etc/nido/nido.toml`。可以继续按下文逐项操作，或按[配置管理](configuration.md)通过 TOML 批量配置盘位和共享。
 
@@ -95,7 +95,7 @@ sudo /usr/bin/python3 -m nido share add localdisk media . /LocalDisk
 sudo /usr/bin/python3 -m nido share list
 ```
 
-上例的 `.` 表示整个盘根，默认只读。只想开放某个目录时，可改用 `share add movies media Movies /Movies`，要求盘上已有 `Movies`。若旧版已经配置 `/LocalDisk`，先按[迁移说明](deployment-advanced.md#迁移旧的整盘出口)接管。
+上例的 `.` 表示整个盘根，默认只读。只想开放某个目录时，可改用 `share add movies media Movies /Movies`，要求盘上已有 `Movies`。选择的 OpenList 路径不能与已有存储重叠。
 
 确认共享为 `published` 后，按样本共享的方式创建一个以对应入口为根路径的 WebDAV 只读账号，用该账号列目录或在播放器中访问。只想取消共享时，执行 `sudo /usr/bin/python3 -m nido share remove localdisk`，硬盘保持挂载。
 
@@ -119,5 +119,5 @@ findmnt --mountpoint /mnt/nido-disks/media
 ## 后续操作
 
 - [使用指南](user-guide.md)有 Infuse、Nova 的字段填写和常见故障排查。
-- [进阶部署](deployment-advanced.md)有离线镜像、升级回退、旧版迁移、隔离验证和节点命令参考。
+- [进阶部署](deployment-advanced.md)有离线镜像、升级回退、隔离验证和节点命令参考。
 - [项目状态](project-status.md)记录了已实际验证的主机、网盘、播放和拔插结果。

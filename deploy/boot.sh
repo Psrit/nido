@@ -4,7 +4,7 @@ set -eu
 : "${NIDO_RUN_USER:?}" "${NIDO_PROJECT_DIR:?}" "${NIDO_PROJECT_NAME:?}"
 uid=$(id -u "$NIDO_RUN_USER")
 gid=$(id -g "$NIDO_RUN_USER")
-: "${NIDO_DISKS_CONFIG:?run nido node init to migrate the legacy node}"
+: "${NIDO_DISKS_CONFIG:?set the path to disks.conf}"
 script_dir=$(realpath -- "$(dirname -- "$0")")
 state_dir=${RUNTIME_DIRECTORY:-/run/nido-boot}
 disk_config=$NIDO_DISKS_CONFIG

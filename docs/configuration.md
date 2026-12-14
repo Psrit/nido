@@ -6,7 +6,7 @@
 
 ## 先看现有节点
 
-新节点按[部署手册](deployment.md)完成初始化并启动服务。旧版自动发布整盘的节点先按[迁移说明](deployment-advanced.md#迁移旧的整盘出口)升级。已使用显式共享的节点更新 CLI 后，可以在原部署目录运行以下命令。
+新节点按[部署手册](deployment.md)完成初始化并启动服务。更新 CLI 后，可以在原部署目录运行以下命令。
 
 ```sh
 sudo nido node init --no-start
