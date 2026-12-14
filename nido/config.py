@@ -42,10 +42,10 @@ class Config:
 
 def rows(data, key, required, optional):
     items = data.get(key, [])
-    if not isinstance(items, list):
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
         raise ValueError(f"Use [[{key}]] tables.")
     for index, item in enumerate(items, 1):
-        if (not isinstance(item, dict) or not required <= item.keys() <= required | optional
+        if (not required <= item.keys() <= required | optional
                 or any(not isinstance(v, str) or not v for v in item.values())):
             raise ValueError(f"Check required fields, unknown keys and string values in {key} #{index}.")
         yield item

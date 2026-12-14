@@ -238,11 +238,15 @@ sudo /usr/bin/python3 -m nido tui
 
 需要独立的 `nido` 可执行文件时，可以用 `uv pip install --python /opt/nido-cli/bin/python .` 安装到已创建的 root 管理虚拟环境，随后运行 `sudo /opt/nido-cli/bin/nido`。
 
-命令均面向本地 Linux 节点。零块、一块和多块盘采用相同接口。
+节点管理命令在本地 Linux 节点运行。零块、一块和多块盘采用相同接口。配置文件、删除保护及诊断退出码见[配置管理](configuration.md)。
 
 | 命令 | 行为 |
 | --- | --- |
 | `nido node status` | 查看部署、开机服务和计时器状态。 |
+| `nido config validate [FILE]` | 离线验证 TOML 结构、路径和权限约束。 |
+| `nido doctor` | 检查服务、挂载、共享和期望配置差异。 |
+| `nido plan` | 只读预览操作顺序与阻塞原因。 |
+| `nido apply [--yes] [--prune]` | 确认后应用配置并复查结果。删除登记另需 `--prune`。 |
 | `nido disk scan` | 显示 ext4 或 NTFS 设备的 UUID、容量与现有挂载点。 |
 | `nido disk register SLOT UUID FILESYSTEM [--mode MODE]` | 保存盘位，模式可选 `ro` 或 `rw`，默认只读。已连接且空闲的设备由计时器挂载。 |
 | `nido disk list` | 逐盘显示设备、宿主机挂载、OpenList 只读出口和最近错误。 |

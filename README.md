@@ -7,6 +7,7 @@ Nido 是私人存储基础设施部署与生命周期管理项目。OpenList 提
 部署手册适用于具备 Docker Compose 的 Linux 主机。已在 ARM64 平台验证，实测记录见[项目状态](docs/project-status.md)。完整导航见[项目文档](index.md)。
 
 - [部署手册](docs/deployment.md) 从空白 Linux 主机建立 WebDAV 节点，挂载和卸载本地盘与云盘。
+- [配置管理](docs/configuration.md) 维护 `nido.toml`，诊断节点并预览、应用变更。
 - [进阶部署](docs/deployment-advanced.md) 离线镜像、升级回退和旧版迁移。
 - [使用指南](docs/user-guide.md) 配置浏览器、Infuse 和 Nova，查询状态或安全弹出硬盘。
 - [开发指南](docs/development.md) 查看仓库结构、验证命令、OpenList 补丁和后续路线。

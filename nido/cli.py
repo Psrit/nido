@@ -4,25 +4,23 @@ import argparse
 import json
 import subprocess
 import sys
+from contextlib import redirect_stdout
 
 from nido.node import CommandError, Node
+from nido.reconcile import OPERATIONS
 
 COMMANDS = {
+    **OPERATIONS,
+    "doctor": "doctor",
+    "plan": "plan",
+    "apply": "apply",
     "config.validate": "validate",
     "node.init": "initialize",
     "node.status": "status",
     "disk.scan": "scan",
     "disk.list": "list_disks",
-    "disk.register": "register",
-    "disk.mount": "disk_mount",
     "disk.unmount": "disk_unmount",
-    "disk.forget": "forget",
-    "disk.mode": "disk_mode",
     "share.list": "list_shares",
-    "share.add": "add_share",
-    "share.sync": "sync_share",
-    "share.mode": "share_mode",
-    "share.remove": "remove_share",
     "share.sources": "share_sources",
     "share.browse": "browse_share_source",
     "share.allow-root": "allow_share_root",
@@ -34,7 +32,8 @@ def execute(node, action, **arguments):
     """Execute a management command and return the same envelope used by --json."""
     response = {"version": 1, "command": action}
     try:
-        result = getattr(node, COMMANDS[action])(**arguments)
+        with redirect_stdout(sys.stderr):
+            result = getattr(node, COMMANDS[action])(**arguments)
     except CommandError as exc:
         return {**response, "ok": False, "error": {"code": exc.code, "message": str(exc)}}
     except PermissionError as exc:
@@ -56,6 +55,11 @@ def parser():
     main = argparse.ArgumentParser(prog="nido", description="Manage the local Nido storage node.")
     main.add_argument("--json", action="store_true", help="emit a versioned JSON response")
     groups = main.add_subparsers(required=True, dest="group")
+    add_action(groups, "doctor", "check node, disk and share health", "doctor")
+    add_action(groups, "plan", "preview changes from /etc/nido/nido.toml", "plan")
+    apply = add_action(groups, "apply", "reconcile storage with /etc/nido/nido.toml", "apply")
+    apply.add_argument("--yes", action="store_true", help="confirm the current plan")
+    apply.add_argument("--prune", action="store_true", help="also remove omitted shares and disk registrations")
     config = groups.add_parser("config", help="inspect declarative storage configuration")
     commands = config.add_subparsers(required=True, dest="operation")
     check = add_action(commands, "validate", "validate a TOML file without contacting a node", "config.validate")
@@ -133,6 +137,28 @@ def share_row(share):
 
 
 def print_data(action, data):
+    if action in ("doctor", "plan", "apply"):
+        if action == "doctor" and "node" in data:
+            print("Service:", data["node"]["service"], "Timer:", data["node"]["timer"],
+                  "Refresh:", data["node"].get("refresh", "unknown"))
+            for disk in data["disks"]:
+                print(disk_row(disk))
+            for share in data["shares"]:
+                print(share_row(share))
+                if share.get("openlist"):
+                    print("  OpenList:", share["openlist"])
+                if share["error"]:
+                    print(" ", share["error"])
+        for problem in data.get("problems", []):
+            print("Blocked:", problem)
+        for step in data["changes"]:
+            args = (f"{k}={v!r}" for k, v in step["arguments"].items() if v is not None)
+            print("Applied" if action == "apply" else "Planned", step["command"], *args)
+        if data.get("requires_prune"):
+            print("Removing registrations requires --prune and --yes.")
+        if data["healthy"]:
+            print("Healthy." if action == "doctor" else "Configuration is in sync.")
+        return
     if action == "share.sources":
         for entry in data:
             state = entry["mode"] if entry["online"] else "offline"
@@ -183,7 +209,7 @@ def main(argv=None):
         from nido.tui import run
 
         return run(node)
-    arguments.pop("operation")
+    arguments.pop("operation", None)
     action = arguments.pop("action")
     result = execute(node, action, **arguments)
     if output_json:
@@ -192,4 +218,10 @@ def main(argv=None):
         print_data(action, result["data"])
     else:
         print(result["error"]["message"], file=sys.stderr)
-    return 0 if result["ok"] else 1
+    if not result["ok"]:
+        return 1
+    if action == "doctor" and not result["data"]["healthy"]:
+        return 1
+    if action == "plan" and result["data"]["problems"]:
+        return 1
+    return 0

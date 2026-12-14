@@ -55,10 +55,11 @@ class ShareTests(unittest.TestCase):
             original = [disks.Disk("disk", "ab12", "ext4", "rw")]
             disks.write_config(config, original)
             disks.write_shares(config.with_name("shares.json"), [disks.Share("backup", "disk", ".", "/Backup", "rw")])
-            with (patch("nido.node.require_linux"), patch.object(node, "lock", contextlib.nullcontext),
-                  patch.object(node, "eject_active") as eject):
-                with self.assertRaisesRegex(CommandError, "Change this disk's read-write shares"):
-                    node.disk_mode("disk", "ro")
+            with (patch("nido.node.require_linux"), patch.object(node, "session", contextlib.nullcontext),
+                  patch.object(node, "lock", contextlib.nullcontext),
+                  patch.object(node, "eject_active") as eject,
+                  self.assertRaisesRegex(CommandError, "Change this disk's read-write shares")):
+                node.disk_mode("disk", "ro")
             eject.assert_not_called()
             self.assertEqual(disks.read_config(config), original)
 

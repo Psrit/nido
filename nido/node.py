@@ -4,14 +4,18 @@ import json
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
+from contextlib import contextmanager
 from dataclasses import asdict, replace
+from functools import wraps
 from pathlib import Path
 
 from deploy import disks
-from nido.config import parse
+from nido.config import Config, parse
 from nido.openlist import OpenList
+from nido.reconcile import OPERATIONS, PROBE_ERRORS, inspect
 
 BOOT_UNIT = "nido-boot.service"
 TIMER = "nido-disk-refresh.timer"
@@ -23,14 +27,14 @@ SOURCE_FILES = (
 )
 
 
-class CommandError(Exception):
+class CommandError(RuntimeError):
     def __init__(self, message, code="operation_failed"):
         super().__init__(message)
         self.code = code
 
 
 def command(*args, timeout=20):
-    result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
     if result.returncode:
         message = result.stderr.strip() or result.stdout.strip()
         raise CommandError(message or f"{args[0]} exited with status {result.returncode}")
@@ -61,10 +65,11 @@ def require_linux(root=False):
         raise CommandError("Run this command as root on the node, for example with sudo.", "permission")
 
 
-class Node:
+class Storage:
     def __init__(self, etc=Path("/etc/nido"), runtime=Path("/run/nido-boot/disks"),
                  helpers=Path("/opt/nido-boot"), units=Path("/etc/systemd/system")):
         self.etc = etc
+        self.toml = etc / "nido.toml"
         self.env = etc / "boot.env"
         self.runtime = runtime
         self.helpers = helpers
@@ -219,7 +224,8 @@ class Node:
         return {
             **asdict(disk), "present": identity is not None, "host_mounted": mounted is not None,
             "host_path": str(host_path), "host_mode": ("ro" if "ro" in mounted.flags else "rw") if mounted else None,
-            "exported": bool(active and public and public.device == mounted.device
+            "verified": active,
+            "exported": bool(active and public and public.device == mounted.device and public.root == mounted.root
                              and public.source == mounted.source and disks.EXPORT_FLAGS <= public.flags),
             "container_path": f"/run/nido-localdisk/{disk.slot}",
             "ejected": bool(identity and ejected.exists() and ejected.read_text() == identity[1]),
@@ -432,13 +438,17 @@ class Node:
         root = Path(settings(self.env)["NIDO_PROJECT_DIR"])
         return OpenList(root / "deploy/serve-run/openlist.sock", self.etc / "openlist.token")
 
-    def verify_container_share(self, share):
+    def container(self, service):
         project = settings(self.env)["NIDO_PROJECT_NAME"]
         docker = ("docker", "--host", "unix:///run/docker.sock")
         containers = command(*docker, "ps", "-q", "--filter", f"label=com.docker.compose.project={project}",
-                             "--filter", "label=com.docker.compose.service=openlist").splitlines()
+                             "--filter", f"label=com.docker.compose.service={service}").splitlines()
         if len(containers) != 1:
-            raise CommandError("Expected one running OpenList container in the configured Compose project.")
+            raise CommandError(f"Expected one running {service} container in the configured Compose project.")
+        return containers[0]
+
+    def verify_container_share(self, share):
+        container = self.container("openlist")
         script = '''
 test -r "$1" && test -x "$1" || exit 1
 if [ "$2" = rw ]; then test -w "$1" || exit 1; fi
@@ -449,7 +459,8 @@ awk -v path="$1" -v mode="$2" '$5 == path {
 } END { exit !ok }' /proc/self/mountinfo
 '''
         try:
-            command(*docker, "exec", containers[0], "sh", "-c", script, "verify-share", share.container_path, share.mode)
+            command("docker", "--host", "unix:///run/docker.sock", "exec", container,
+                    "sh", "-c", script, "verify-share", share.container_path, share.mode)
         except CommandError as exc:
             raise CommandError("OpenList cannot access the mounted share with the requested permissions.",
                                "share_permission") from exc
@@ -588,3 +599,165 @@ awk -v path="$1" -v mode="$2" '$5 == path {
             disks.write_shares(backend.share_config, [entry for entry in shares if entry != share])
             (backend.staging / ("share-" + share.name + ".error")).unlink(missing_ok=True)
             return {"name": name, "registered": False}
+
+
+@contextmanager
+def management_lock(path, *, shared=False):
+    """Serialize management sessions without creating a file during inspection.
+
+    The refresh service only takes its shorter disk lock. Never hold that
+    lock across a systemctl reload, which calls the same service.
+    """
+    import fcntl
+
+    fd = os.open(path, os.O_NOFOLLOW | os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def managed(operation):
+    """Mirror committed registrations, including a partially activated share."""
+    @wraps(operation)
+    def change(self, *args, **kwargs):
+        require_linux(root=True)
+        with self.session():
+            path = self.configuration()
+            before = Config.current(path)
+            original = self.read_intent()
+            if original is not None and not parse(original).matches(before):
+                raise CommandError("Unapplied nido.toml changes. Run nido plan first.", "config_pending")
+            succeeded = False
+            try:
+                result = operation(self, *args, **kwargs)
+                succeeded = True
+                return result
+            finally:
+                after = Config.current(path)
+                if not before.matches(after) or (original is None and succeeded):
+                    self.save_intent(original, after)
+    return change
+
+
+def serialized(operation):
+    @wraps(operation)
+    def change(self, *args, **kwargs):
+        require_linux(root=True)
+        with self.session():
+            return operation(self, *args, **kwargs)
+    return change
+
+
+class Node(Storage):
+    """Public commands. Apply uses the same storage methods under one session."""
+
+    register = managed(Storage.register)
+    forget = managed(Storage.forget)
+    disk_mode = managed(Storage.disk_mode)
+    add_share = managed(Storage.add_share)
+    remove_share = managed(Storage.remove_share)
+    share_mode = managed(Storage.share_mode)
+
+    disk_mount = serialized(Storage.disk_mount)
+    disk_unmount = serialized(Storage.disk_unmount)
+    sync_share = serialized(Storage.sync_share)
+    allow_share_root = serialized(Storage.allow_share_root)
+    revoke_share_root = serialized(Storage.revoke_share_root)
+
+    def session(self, *, shared=False):
+        if not self.etc.is_dir():
+            raise CommandError("Initialize this node with nido node init.", "not_initialized")
+        return management_lock(self.etc, shared=shared)
+
+    def read_intent(self):
+        if not self.toml.is_symlink() and not self.toml.exists():
+            return None
+        try:
+            fd = os.open(self.toml, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            return None
+        with os.fdopen(fd, encoding="utf-8") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+                raise CommandError("nido.toml must be a root-owned regular file without group or other writes.",
+                                   "invalid_config")
+            return stream.read()
+
+    def save_intent(self, original, config):
+        if self.read_intent() != original:
+            raise CommandError("nido.toml changed during the operation. Review nido plan.", "conflict")
+        disks.replace_file(self.toml, config.render())
+
+    def initialize(self, project_dir=None, *args, **options):
+        require_linux(root=True)
+        self.etc.mkdir(mode=0o755, exist_ok=True)
+        with self.session():
+            original = self.read_intent()
+            if original is not None:
+                parse(original)
+            status = super().initialize(project_dir, *args, **options)
+            if original is None:
+                self.save_intent(None, Config.current(self.configuration()))
+            return status
+
+    def inspect_intent(self, original):
+        if original is None:
+            raise CommandError("Missing nido.toml. Run nido node init to import registrations.", "not_initialized")
+        desired = parse(original)
+        lock = self.runtime.parent / "disk-operation.lock"
+        if lock.exists():
+            with management_lock(lock, shared=True):
+                return inspect(self, desired)
+        return inspect(self, desired)
+
+    def plan(self):
+        require_linux(root=True)
+        with self.session(shared=True):
+            return self.inspect_intent(self.read_intent())
+
+    def doctor(self):
+        require_linux(root=True)
+        try:
+            report = self.plan()
+        except PROBE_ERRORS as exc:
+            return {"healthy": False, "problems": [str(exc)], "changes": []}
+        try:
+            result = command("systemctl", "show", "--property=Result", "--value", "nido-disk-refresh.service")
+            report["node"]["refresh"] = result
+            if result != "success":
+                report["problems"].append(f"Last disk refresh result: {result}.")
+        except PROBE_ERRORS as exc:
+            report["problems"].append(str(exc))
+        report["healthy"] = report["healthy"] and not report["problems"]
+        return report
+
+    def apply(self, yes=False, prune=False):
+        require_linux(root=True)
+        with self.session():
+            original = self.read_intent()
+            report = self.inspect_intent(original)
+            if report["problems"]:
+                raise CommandError(" ".join(report["problems"]), "plan_blocked")
+            changes = report["changes"]
+            if changes and not yes:
+                raise CommandError("Review nido plan and pass --yes to apply changes.", "confirmation_required")
+            if report["requires_prune"] and not prune:
+                raise CommandError("Removing registrations requires --prune and --yes.", "prune_required")
+            for index, change in enumerate(changes):
+                if self.read_intent() != original:
+                    raise CommandError("nido.toml changed. Review nido plan before continuing.", "conflict")
+                action = change["command"]
+                try:
+                    getattr(super(), OPERATIONS[action])(**change["arguments"])
+                except PROBE_ERRORS as exc:
+                    raise CommandError(f"{action} failed after {index} completed steps: {exc}. "
+                                       "Review nido plan and retry.", "apply_failed") from exc
+            if changes:
+                if self.read_intent() != original:
+                    raise CommandError("nido.toml changed during apply. Review nido plan.", "conflict")
+                check = self.inspect_intent(original)
+                if not check["healthy"]:
+                    raise CommandError("Changes applied but verification failed. Run nido doctor.", "not_converged")
+            return {"changes": changes, "healthy": True}

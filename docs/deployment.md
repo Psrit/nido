@@ -53,6 +53,8 @@ curl --fail --noproxy '*' --unix-socket deploy/serve-run/openlist.sock http://lo
 
 通过 `node status` 确认启动服务和磁盘计时器均处于活动状态，最后一个命令应成功退出。已有节点升级或迁移请参阅[进阶部署](deployment-advanced.md#开机自动恢复)。
 
+初始化会创建或保留 `/etc/nido/nido.toml`。可以继续按下文逐项操作，或按[配置管理](configuration.md)通过 TOML 批量配置盘位和共享。
+
 ## 3. 建立 WebDAV 入口并验证
 
 先查看已有 Serve 配置。确认有权使用该主机的 HTTPS 根路径且 `/` 未被占用，再注册 Nido 入口。如果 Tailscale 提示需要授权 HTTPS，请由 tailnet 管理员完成授权。[Tailscale Serve 命令说明](https://tailscale.com/docs/reference/tailscale-cli/serve)

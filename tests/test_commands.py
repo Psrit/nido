@@ -37,11 +37,11 @@ class CommandTests(unittest.TestCase):
             config = directory / "disks.conf"
             node.env.write_text(f'NIDO_DISKS_CONFIG="{config.as_posix()}"\n')
             config.write_text("# keep this\nmedia ab12 ext4 ro\n")
-            with (patch("nido.node.require_linux"),
+            with (patch("nido.node.require_linux"), patch.object(node, "session", contextlib.nullcontext),
                   patch.object(node, "lock", return_value=contextlib.nullcontext()),
-                  patch.object(node, "eject_active", side_effect=CommandError("busy", "busy"))):
-                with self.assertRaisesRegex(CommandError, "busy"):
-                    node.forget("media")
+                  patch.object(node, "eject_active", side_effect=CommandError("busy", "busy")),
+                  self.assertRaisesRegex(CommandError, "busy")):
+                node.forget("media")
             self.assertEqual(config.read_text(), "# keep this\nmedia ab12 ext4 ro\n")
 
     def test_disk_mode_restores_original_mount_after_write_access_is_refused(self):
@@ -57,7 +57,8 @@ class CommandTests(unittest.TestCase):
             def refresh(_backend, path):
                 attempted_modes.append(disks.read_config(path)[0].mode)
 
-            with (patch("nido.node.require_linux"), patch("nido.node.command", return_value="1000"),
+            with (patch("nido.node.require_linux"), patch.object(node, "session", contextlib.nullcontext),
+                  patch("nido.node.command", return_value="1000"),
                   patch.object(node, "lock", side_effect=contextlib.nullcontext),
                   patch.object(node, "eject_active"),
                   patch.object(disks.Disks, "refresh", autospec=True, side_effect=refresh),
@@ -65,9 +66,8 @@ class CommandTests(unittest.TestCase):
                       {"host_mounted": True},
                       {"exported": False, "error": "NTFS mounted media read-only"},
                       {"exported": True},
-                  ])):
-                with self.assertRaisesRegex(CommandError, "NTFS.*media is back online in ro"):
-                    node.disk_mode("media", "rw")
+                  ]), self.assertRaisesRegex(CommandError, "NTFS.*media is back online in ro")):
+                node.disk_mode("media", "rw")
             self.assertEqual(attempted_modes, ["rw", "ro"])
             self.assertEqual(config.read_text(), original)
 

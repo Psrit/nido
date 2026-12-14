@@ -17,6 +17,14 @@ Python 3.11 或更新版本可运行维护工具。通过 `uv` 从仓库根目�
 uv run --no-project python -m unittest discover -s tests
 ```
 
+在支持挂载命名空间的隔离 Linux 测试环境内，可用合成目录检查真实 bind mount 的权限切换、撤销授权和文件保留。该测试模拟 systemd、容器检查和 OpenList API。
+
+```sh
+sudo unshare --mount --propagation private env PYTHONPATH=. python3 tests/mount_smoke.py
+```
+
+`nido.cli.execute` 给 CLI、TUI 和 Python 调用者提供相同的版本化结果。`nido.config` 解析和生成 TOML，`nido.reconcile` 比较期望配置和节点状态。`Node` 在配置目录上加会话锁，单项登记写回配置，批量应用复用 `Storage` 的操作并保留手写 TOML。刷新服务只使用磁盘锁，调用 systemd reload 前必须释放它。
+
 需要在开发环境安装命令时，可用 `uv venv` 创建项目环境，再用 `uv pip install -e .` 安装。节点端的安装见[部署手册](deployment.md)，命令接口见[进阶部署](deployment-advanced.md#nido-命令与终端界面)。
 
 | 变更 | 验证方式 |
@@ -48,7 +56,7 @@ Nido 的 `deploy/build-openlist-aliyun.sh` 固定 fork 提交、Go 版本和前�
 | 阶段 | 状态与验证重点 |
 | --- | --- |
 | 当前运行基线 | 已在部署主机验证 Compose 私有部署、硬盘只读接入、缺盘保护和开机恢复。节点 CLI、TUI 和多盘热插拔已有实现。阿里云盘驱动已通过 Infuse、Nova 播放测试。 |
-| 管理完善 | 按既有路线收敛配置模型、状态探测和受控 `plan`、`apply`。继续验证实物多盘和长时间播放。 |
+| 管理完善 | [配置管理](configuration.md)已实现 TOML 校验、诊断、计划和受控应用。下一步在真实节点核对迁移与幂等性，继续验证实物多盘和长时间播放。 |
 | 生命周期 | 验证状态备份恢复、跨主机迁移、镜像升级回退、证书续期及自定义域名。 |
 
 各功能的验收范围见[项目状态](project-status.md)。长期计划见[Phase 0 调查与实施计划](phase-0.md#实施顺序与验收)。

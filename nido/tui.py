@@ -13,7 +13,11 @@ ESCAPE_DELAY_MS = 150
 VIEWS = ("disks", "devices", "shares")
 TITLES = {"disks": "Disk slots", "devices": "Devices", "shares": "Shared directories"}
 COMPACT_TITLES = {"disks": "Disks", "devices": "Devices", "shares": "Shares"}
-COMMON_KEYS = ("↑/↓  Select a row", "Tab  Switch tabs", "R  Refresh", "I  Initialize or migrate the node", "Q  Quit")
+COMMON_KEYS = (
+    "↑/↓  Select a row", "Tab  Switch tabs", "R  Refresh", "I  Initialize or migrate the node", "Q  Quit",
+    "", "Disk and share registrations update /etc/nido/nido.toml.",
+    "After manual edits, review nido plan before running nido apply --yes.",
+)
 TAB_KEYS = {
     "disks": ("A  Register a disk", "M  Mount the selected disk", "U  Safely eject the disk",
               "F  Forget the disk registration", "E  Change the host mount mode"),
