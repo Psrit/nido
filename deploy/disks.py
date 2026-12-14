@@ -201,7 +201,11 @@ def replace_file(path, text, mode=0o600):
     pending = Path(name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as file:
-            os.fchmod(file.fileno(), mode)
+            if os.name == "nt" and not hasattr(os, "fchmod"):
+                # Older Windows Python only supports chmod by path.
+                os.chmod(pending, mode)
+            else:
+                os.fchmod(file.fileno(), mode)
             file.write(text)
             file.flush()
             os.fsync(file.fileno())
