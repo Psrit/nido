@@ -10,6 +10,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from deploy import disks
+from nido.config import parse
 from nido.openlist import OpenList
 
 BOOT_UNIT = "nido-boot.service"
@@ -68,6 +69,11 @@ class Node:
         self.runtime = runtime
         self.helpers = helpers
         self.units = units
+
+    @staticmethod
+    def validate(path):
+        config = parse(Path(path).read_text(encoding="utf-8"))
+        return {"version": 1, "disks": len(config.disks), "shares": len(config.shares)}
 
     def state(self, unit):
         return command("systemctl", "show", "--property=ActiveState", "--value", unit)

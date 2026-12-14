@@ -8,6 +8,7 @@ import sys
 from nido.node import CommandError, Node
 
 COMMANDS = {
+    "config.validate": "validate",
     "node.init": "initialize",
     "node.status": "status",
     "disk.scan": "scan",
@@ -55,6 +56,10 @@ def parser():
     main = argparse.ArgumentParser(prog="nido", description="Manage the local Nido storage node.")
     main.add_argument("--json", action="store_true", help="emit a versioned JSON response")
     groups = main.add_subparsers(required=True, dest="group")
+    config = groups.add_parser("config", help="inspect declarative storage configuration")
+    commands = config.add_subparsers(required=True, dest="operation")
+    check = add_action(commands, "validate", "validate a TOML file without contacting a node", "config.validate")
+    check.add_argument("path", nargs="?", default="/etc/nido/nido.toml")
 
     node = groups.add_parser("node", help="initialize or inspect the node")
     setup = node.add_subparsers(required=True, dest="operation")

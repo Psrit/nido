@@ -1,0 +1,14 @@
+version = 1
+
+# Replace the sample UUID with the value from nido disk scan.
+[[disks]]
+name = "media"
+uuid = "0123456789ABCDEF"
+filesystem = "ntfs"
+mode = "ro"
+
+[[shares]]
+name = "movies"
+source = "media:/Movies"
+path = "/Movies"
+mode = "ro"
