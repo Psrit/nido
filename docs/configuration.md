@@ -78,6 +78,19 @@ sudo nido plan
 
 TOML 只管理盘位和 Nido 共享。部署参数仍在 `boot.env`，本机目录授权保存在 `share-roots.json`，服务从 `disks.conf` 和 `shares.json` 读取已登记状态。不要手改这些登记文件。网盘、手工创建的存储和账号继续在 OpenList 管理。不要把密码或令牌写入 TOML。
 
+## 同一文件通过不同入口访问
+
+共享的 `ro` 或 `rw` 只对该入口生效。源目录可以互相包含，各入口的权限独立，不相互继承或覆盖。OpenList 中展示的挂载路径仍须彼此独立。
+
+例如，把 `disk:/dir` 发布为可写的 `/Files`，再把 `disk:/dir/subdir` 发布为只读的 `/Photos`。两个入口指向同一份数据。假设宿主机允许 OpenList 进程写入该文件，且账号能访问两个入口并有相应的写权限：
+
+| OpenList 访问路径 | 入口模式 | 能否修改文件 |
+| --- | --- | --- |
+| `/Files/subdir/a.jpg` | `rw` | 可以 |
+| `/Photos/a.jpg` | `ro` | 不可以 |
+
+通过 `/Files` 修改文件后，从 `/Photos` 也能看到修改。要让某个账号只能查看照片，应将它的访问范围限制在 `/Photos`，并关闭该账号的写权限。
+
 ## 修改和恢复
 
 - 系统文件由 root 持有，建议权限 `0600`。可在开发机运行 `nido config validate deploy/nido.toml.example` 离线检查格式。实际应用只读取节点上的 `/etc/nido/nido.toml`。

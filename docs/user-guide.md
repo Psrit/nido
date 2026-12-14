@@ -30,6 +30,8 @@ sudo /usr/bin/python3 -m nido tui
 
 用 TUI 的 `Tab` 打开「Shared directories」，按 `A` 从目录浏览器选取已挂载盘位或管理员已授权的本机目录。比如同一块盘的 `Movies` 可发布为只读 `/Media`，`Backups` 可发布为读写 `/Backup`。首次配置和目录授权命令见[管理磁盘上的 OpenList 共享](deployment-advanced.md#管理磁盘上的-openlist-共享)。
 
+如果还共享了父目录，子目录的只读设置只约束自己的入口。具体示例见[同一文件通过不同入口访问](configuration.md#同一文件通过不同入口访问)。
+
 ## 排查访问与播放问题
 
 | 现象 | 先检查 |
