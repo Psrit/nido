@@ -33,18 +33,19 @@ class DiskConfigTests(unittest.TestCase):
                 self.parse(contents)
 
 
-class DiskPublicationTests(unittest.TestCase):
+class SharePublicationTests(unittest.TestCase):
     def test_never_publishes_a_writable_staged_bind(self):
         source = Path("/mnt/source")
         staged = Path("/run/staging/disk")
-        target = Path("/run/exports/disk")
+        target = Path("/run/shares/disk")
         writable = disks.Mount("1", "/", {"rw"}, (), "ext4", "/dev/fixture", {"rw"}, "7:1")
         with (
             patch.object(disks, "mount_at", side_effect=[None, None, writable, writable]),
             patch.object(disks, "run") as run,
             patch.object(disks, "unmount") as unmount,
+            self.assertRaisesRegex(RuntimeError, "read-only export"),
         ):
-            with self.assertRaisesRegex(RuntimeError, "read-only export"):
-                disks.publish(source, staged, target)
+            disks.publish(source, staged, target, flags=disks.SAFE_FLAGS | {"ro"},
+                          expected=(writable.device, writable.root, writable.source))
         self.assertFalse(any("--move" in call.args for call in run.call_args_list))
         unmount.assert_called_once_with(staged)

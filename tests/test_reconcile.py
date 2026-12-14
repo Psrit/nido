@@ -50,7 +50,7 @@ class ReconcileTests(unittest.TestCase):
         self.ejected = False
         node.disk_status = lambda d: {
             "slot": d.slot, "host_mounted": self.mounted, "verified": self.mounted,
-            "present": True, "ejected": self.ejected, "error": None, "exported": self.mounted,
+            "present": True, "ejected": self.ejected, "error": None, "filesystem": d.filesystem,
             "host_mode": d.mode if self.mounted else None,
         }
         self.enterContext(patch.object(disks, "device_identity", return_value=("device", "1")))
@@ -63,7 +63,8 @@ class ReconcileTests(unittest.TestCase):
         self.published = set()
         self.enterContext(patch.object(disks.Disks, "publish_share",
                                        side_effect=lambda s, root: self.published.add(replace(s, pending=False))))
-        self.enterContext(patch.object(disks.Disks, "unpublish_share", side_effect=self.published.discard))
+        self.enterContext(patch.object(disks.Disks, "unpublish_share",
+                                       side_effect=lambda s: self.published.discard(replace(s, pending=False))))
         self.enterContext(patch.object(disks.Disks, "share_online",
                                        side_effect=lambda s, root: s in self.published))
         self.api = Mock(spec=OpenList)
@@ -222,3 +223,120 @@ class ReconcileTests(unittest.TestCase):
         self.published.clear()
         self.assertIn("disk.mount", commands(self.node.apply(yes=True)))
         self.assertTrue(self.node.doctor()["healthy"])
+
+    def test_unshared_disk_and_root_share_use_independent_actions(self):
+        self.intent(Config((DISK,), ()))
+        self.assertEqual(commands(self.node.apply(yes=True)), ["disk.register", "disk.mount"])
+        self.api.storages.assert_not_called()
+        self.assertEqual(self.node.share_sources()[0]["name"], "media")
+        self.assertFalse(self.published)
+        root = disks.Share("whole", "media", ".", "/LocalDisk")
+        self.intent(Config((DISK,), (root,)))
+        self.assertEqual(commands(self.node.apply(yes=True)), ["share.add"])
+        self.assertIn(root, self.published)
+        self.node.share_mode("whole", "rw")
+        self.assertEqual(parse(self.node.read_intent()).shares, (replace(root, mode="rw"),))
+        self.node.remove_share("whole")
+        self.assertTrue(self.mounted)
+        self.assertFalse(self.published)
+        self.node.eject_active.assert_not_called()
+
+    def legacy_storage(self):
+        self.intent(Config((DISK,), ()))
+        self.node.apply(yes=True)
+        original = {"driver": "Local", "id": 42, "mount_path": "/LocalDisk", "remark": "original",
+                    "status": "work", "addition": json.dumps({"root_folder_path": "/run/nido-localdisk/media",
+                                                             "show_hidden": False})}
+        self.api = object.__new__(OpenList)
+        self.api.storages = Mock(return_value=[original])
+        self.api.request = Mock()
+        return original
+
+    def test_adopt_preserves_identity_and_retries_after_failed_update(self):
+        original = self.legacy_storage()
+        args = ("whole", "media", "/LocalDisk")
+        (self.node.etc / "openlist.token").touch()
+        before = self.snapshot()
+        self.assertIn("share adopt", self.node.plan()["problems"][0])
+        self.assertEqual(self.node.adopt_share(*args)["storage_id"], 42)
+        self.assertEqual(before, self.snapshot())
+        self.api.request.assert_not_called()
+        self.api.request.side_effect = RuntimeError("offline")
+        with self.assertRaisesRegex(CommandError, "Retry with share adopt"):
+            self.node.adopt_share(*args, yes=True)
+        self.assertTrue(self.node.list_shares()[0]["pending"])
+        self.assertFalse(self.published)
+        self.assertEqual(self.api.storages(), [original])
+
+        def update(method, operation, data):
+            self.assertEqual((method, operation), ("POST", "update"))
+            self.api.storages.return_value = [data]
+
+        self.api.request.side_effect = update
+        state = self.node.adopt_share(*args, yes=True)
+        self.assertTrue(state["published"])
+        self.assertEqual(state["mode"], "ro")
+        row = self.api.storages()[0]
+        self.assertEqual((row["id"], row["mount_path"]), (42, "/LocalDisk"))
+        self.assertIn("original", row["remark"])
+        self.assertEqual(json.loads(row["addition"]), {"root_folder_path": "/run/nido-shares/whole",
+                                                       "show_hidden": False})
+        self.assertIn('source = "media:/"', self.node.read_intent())
+        self.assertTrue(self.node.plan()["healthy"])
+        self.api.request.reset_mock()
+        self.node.adopt_share(*args, yes=True)
+        self.api.request.assert_not_called()
+
+    def test_adopt_refuses_unrelated_or_changed_entries(self):
+        original = self.legacy_storage()
+        args = ("whole", "media", "/LocalDisk")
+        before = self.snapshot()
+        for change in ({"driver": "Other"}, {"disabled": True}, {"id": None},
+                       {"addition": json.dumps({"root_folder_path": "/run/nido-localdisk/other"})},
+                       {"addition": "invalid"}, {"remark": "nido-managed-share:different"}):
+            with self.subTest(change=change):
+                self.api.storages.return_value = [{**original, **change}]
+                with self.assertRaises(RuntimeError):
+                    self.node.adopt_share(*args, yes=True)
+                self.assertEqual(before, self.snapshot())
+        self.api.storages.side_effect = [[original], [dict(original, id=43)]]
+        with self.assertRaisesRegex(CommandError, "changed during migration"):
+            self.node.adopt_share(*args, yes=True)
+        self.api.request.assert_not_called()
+
+    def test_old_service_requires_migration(self):
+        self.node.helpers = self.node.etc / "helpers"
+        self.node.helpers.mkdir()
+        (self.node.helpers / "boot.sh").write_text("NIDO_DISK_EXPORTS=old")
+        self.assertTrue(self.node.status()["legacy"])
+        self.assertEqual(execute(self.node, "disk.list")["error"]["code"], "migration_required")
+        self.assertFalse(self.node.doctor()["healthy"])
+
+    def test_init_retires_old_helper_only_after_confirmation_and_shutdown(self):
+        node = self.node
+        node.helpers = node.etc / "helpers"
+        node.units = node.etc / "units"
+        node.helpers.mkdir()
+        node.units.mkdir()
+        helper = node.helpers / "boot.sh"
+        helper.write_text("NIDO_DISK_EXPORTS=old")
+        original_env = node.env.read_bytes()
+        disks.write_config(self.path, [DISK])
+        disks.write_shares(self.path.with_name("shares.json"), [SHARE])
+        options = {"project_dir": str(Path(__file__).resolve().parents[1]), "no_start": True}
+        pwd = Mock()
+        pwd.getpwnam.return_value.pw_uid = 1000
+        with (patch.dict("sys.modules", {"pwd": pwd}),
+              patch.object(disks, "file_lock", return_value=contextlib.nullcontext()),
+              patch.object(disks, "mount_at", return_value=None)):
+            self.assertEqual(execute(node, "node.init", **options)["error"]["code"], "migration_required")
+            options["migrate_legacy"] = True
+            self.assertEqual(execute(node, "node.init", **options)["error"]["code"], "busy")
+            self.assertEqual(helper.read_text(), "NIDO_DISK_EXPORTS=old")
+            node.state.return_value = "inactive"
+            self.assertFalse(node.initialize(**options)["legacy"])
+        self.assertNotIn("compose.disks.yaml", helper.read_text())
+        self.assertIn("compose.shares.yaml", helper.read_text())
+        self.assertEqual(node.env.read_bytes(), original_env)
+        self.assertEqual(Config.current(self.path), TARGET)
+        self.assertEqual(parse(node.read_intent()), TARGET)

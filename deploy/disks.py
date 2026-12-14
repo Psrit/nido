@@ -15,7 +15,6 @@ from pathlib import Path
 
 HOST_ROOT = Path("/mnt/nido-disks")
 SAFE_FLAGS = {"nodev", "nosuid", "noexec", "nosymfollow"}
-EXPORT_FLAGS = SAFE_FLAGS | {"ro"}
 SLOT_NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
 
 
@@ -300,14 +299,11 @@ def secure_directory(path, mode):
         raise RuntimeError(f"unexpected permissions or directory type: {path}")
 
 
-def publish(source, staged, target, *, flags=EXPORT_FLAGS, expected=None):
+def publish(source, staged, target, *, flags, expected):
     """Set the flags before attaching to the shared tree."""
     if mount_at(staged) or mount_at(target):
         raise RuntimeError(f"unexpected existing publication: {target}")
-    if expected is None:
-        run("mount", "--bind", source, staged)
-    else:
-        run("mount", "--no-canonicalize", "--bind", source, staged)
+    run("mount", "--no-canonicalize", "--bind", source, staged)
     try:
         run("mount", "--make-private", staged)
         run("mount", "-i", "-o", "remount,bind," + ",".join(sorted(flags)), staged)
@@ -315,7 +311,7 @@ def publish(source, staged, target, *, flags=EXPORT_FLAGS, expected=None):
         if not prepared or not flags <= prepared.flags or ("rw" in flags and "rw" not in prepared.fs_flags):
             access = "read-only" if "ro" in flags else "read-write"
             raise RuntimeError(f"could not prepare a {access} export: {target}")
-        if expected and (prepared.device, prepared.root, prepared.source) != expected:
+        if (prepared.device, prepared.root, prepared.source) != expected:
             raise RuntimeError(f"export no longer refers to the verified directory: {target}")
         run("mount", "--move", staged, target)
     finally:
@@ -357,7 +353,6 @@ def local_root_identity(path):
 class Disks:
     def __init__(self, runtime, gid, share_config=None):
         self.runtime = runtime
-        self.exports = runtime / "exports"
         self.shares = runtime / "shares"
         self.staging = runtime / "staging"
         self.config = runtime / "active.conf"
@@ -379,9 +374,6 @@ class Disks:
                 secure_directory(tree, 0o755)
                 run("mount", "--bind", tree, tree)
                 run("mount", "--make-shared", tree)
-            for disk in disks:
-                secure_directory(self.exports / disk.slot, 0)
-                secure_directory(self.staging / disk.slot, 0o700)
             write_config(self.config, disks)
         except (OSError, RuntimeError, subprocess.SubprocessError):
             for tree in reversed(self.trees()):
@@ -399,16 +391,13 @@ class Disks:
 
     def verify_tree(self):
         tree = mount_at(self.runtime)
-        exports = mount_at(self.exports)
-        if (
-            not tree or tree.source != "nido-disk-tree" or tree.propagation
-            or not exports or exports.source != tree.source
-            or not any(flag.startswith("shared:") for flag in exports.propagation)
-        ):
+        if not tree or tree.source != "nido-disk-tree" or tree.propagation:
             raise RuntimeError("Nido disk mount tree is unavailable")
+        if mount_at(self.runtime / "exports"):
+            raise RuntimeError("Stop the legacy disk service before upgrading Nido.")
 
     def trees(self):
-        return [self.exports, self.shares] if self.share_config is not None else [self.exports]
+        return [self.shares] if self.share_config is not None else []
 
     def verify_share_tree(self):
         runtime = mount_at(self.runtime)
@@ -548,10 +537,6 @@ class Disks:
                 self.remove_disk(disk)
                 for suffix in ("eject", "error"):
                     (self.staging / f"{disk.slot}.{suffix}").unlink(missing_ok=True)
-        for disk in desired:
-            if disk not in active:
-                secure_directory(self.exports / disk.slot, 0)
-                secure_directory(self.staging / disk.slot, 0o700)
         write_config(self.config, desired)
 
     def refresh(self, config=None):
@@ -573,12 +558,10 @@ class Disks:
 
     def refresh_disk(self, disk):
         host = HOST_ROOT / disk.slot
-        target = self.exports / disk.slot
         tracked = self.staging / f"{disk.slot}.mount"
         identity = device_identity(disk)
         ejected = self.staging / f"{disk.slot}.eject"
         mounted = mount_at(host)
-        published = mount_at(target)
         recorded = tracked.read_text().split() if tracked.exists() else []
         if ejected.exists():
             if identity and identity[1] == ejected.read_text():
@@ -587,22 +570,12 @@ class Disks:
             ejected.unlink()
         if mounted and (len(recorded) != 2 or mounted.id != recorded[0]):
             self.revoke_disk_shares(disk.slot)
-            if published:
-                unmount(target)
             raise RuntimeError(f"refusing a mount not created by Nido at {host}")
         if mounted and identity and recorded[1] == identity[1] and identity == device_identity(disk):
             if self.valid_host(disk, mounted, identity[0]):
-                if published and EXPORT_FLAGS <= published.flags:
-                    return
-                if not published:
-                    publish(host, self.staging / disk.slot, target)
-                    print(f"{disk.slot}: verified read-only export is online")
-                    return
+                return
 
         self.revoke_disk_shares(disk.slot)
-        if published:
-            unmount(target)
-            print(f"{disk.slot}: export is offline")
         if mounted:
             unmount(host)
         tracked.unlink(missing_ok=True)
@@ -636,19 +609,15 @@ class Disks:
             run("mount", "-i", "-o", f"remount,bind,{base_flags},nosymfollow", host)
             if device_identity(disk) != identity or not self.valid_host(disk, mount_at(host), node):
                 raise RuntimeError(f"mount verification failed at {host}")
-            publish(host, self.staging / disk.slot, target)
         except (OSError, RuntimeError, subprocess.SubprocessError):
             if mount_at(host):
                 unmount(host)
             tracked.unlink(missing_ok=True)
             raise
-        print(f"{disk.slot}: verified read-only export is online")
+        print(f"{disk.slot}: verified host mount is online")
 
     def remove_disk(self, disk):
         self.revoke_disk_shares(disk.slot)
-        target = self.exports / disk.slot
-        if mount_at(target):
-            unmount(target)
         host = HOST_ROOT / disk.slot
         tracked = self.staging / f"{disk.slot}.mount"
         mounted = mount_at(host)

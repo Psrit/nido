@@ -5,7 +5,7 @@
 | 路径 | 职责 |
 | --- | --- |
 | `nido/` | Python 节点管理 CLI、JSON 命令接口和终端界面。 |
-| `deploy/` | Compose、systemd、磁盘校验与只读出口、OpenList 镜像构建脚本。 |
+| `deploy/` | Compose、systemd、磁盘校验与共享发布、OpenList 镜像构建脚本。 |
 | `tests/` | 节点命令和磁盘管理的 Python 单元测试。 |
 | `docs/` | 部署步骤、日常操作、验收记录和路线图。 |
 
@@ -22,6 +22,14 @@ uv run --no-project python -m unittest discover -s tests
 ```sh
 sudo unshare --mount --propagation private env PYTHONPATH=. python3 tests/mount_smoke.py
 ```
+
+有空闲 loop 设备、`mkfs.ext4` 和 `losetup` 时，在隔离测试机运行下面的磁盘测试。它在临时镜像上创建 ext4，检查首次挂载没有共享、盘根与子目录的读写权限互相独立，以及弹出、重接和重启后的恢复。测试只替换设备和宿主机路径，使用内核实际挂载。
+
+```sh
+sudo unshare --mount --propagation private env PYTHONPATH=. python3 tests/disk_smoke.py
+```
+
+盘位 JSON 中的 `verified` 表示宿主机身份和模式校验通过。新版移除了盘位的 `exported` 和 `container_path` 字段。需要检查发布状态时，请在 `share list` 中按来源和共享名读取 `published`、`container_path` 和 `mode`。`compose.disks.yaml` 是供已安装的旧脚本执行停止操作时加载的空文件，现行启动脚本只挂载共享树。
 
 `nido.cli.execute` 给 CLI、TUI 和 Python 调用者提供相同的版本化结果。`nido.config` 解析和生成 TOML，`nido.reconcile` 比较期望配置和节点状态。`Node` 在配置目录上加会话锁，单项登记写回配置，批量应用复用 `Storage` 的操作并保留手写 TOML。刷新服务只使用磁盘锁，调用 systemd reload 前必须释放它。
 

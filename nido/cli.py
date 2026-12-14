@@ -21,6 +21,7 @@ COMMANDS = {
     "disk.list": "list_disks",
     "disk.unmount": "disk_unmount",
     "share.list": "list_shares",
+    "share.adopt": "adopt_share",
     "share.sources": "share_sources",
     "share.browse": "browse_share_source",
     "share.allow-root": "allow_share_root",
@@ -74,7 +75,7 @@ def parser():
     init.add_argument("--offline", action="store_true", help="use the preloaded offline images")
     init.add_argument("--serve-image", help="local Caddy image tag")
     init.add_argument("--no-start", action="store_true", help="install the units without starting services")
-    init.add_argument("--migrate-legacy", action="store_true", help="stop the legacy unit and preserve its disk as slot disk")
+    init.add_argument("--migrate-legacy", action="store_true", help="migrate legacy node settings and retire automatic disk exports")
     add_action(setup, "status", "show the current node and timer state", "node.status")
 
     disk = groups.add_parser("disk", help="manage disk slots")
@@ -86,7 +87,7 @@ def parser():
     register.add_argument("uuid")
     register.add_argument("filesystem", choices=("ext4", "ntfs"))
     register.add_argument("--mode", choices=("ro", "rw"), default="ro", help="host access mode (default ro)")
-    add_action(storage, "mount", "mount and publish a registered disk now", "disk.mount").add_argument("slot")
+    add_action(storage, "mount", "mount a registered disk on the host", "disk.mount").add_argument("slot")
     add_action(storage, "unmount", "safely eject a disk while keeping its registration", "disk.unmount").add_argument("slot")
     add_action(storage, "forget", "safely unmount a disk and remove its registration", "disk.forget").add_argument("slot")
     disk_mode = add_action(storage, "mode", "change the host mount mode for a disk slot", "disk.mode")
@@ -103,6 +104,11 @@ def parser():
     add.add_argument("mount_path", help="OpenList path, for example /Backup")
     add.add_argument("--mode", default="ro", choices=("ro", "rw"), help="container access mode (default ro)")
     add.add_argument("--source", choices=("disk", "local"), default="disk")
+    adopt = add_action(sharing, "adopt", "preview migration of a legacy whole-disk Local storage", "share.adopt")
+    adopt.add_argument("name")
+    adopt.add_argument("slot")
+    adopt.add_argument("mount_path")
+    adopt.add_argument("--yes", action="store_true", help="migrate in place as a read-only root share")
     add_action(sharing, "sync", "retry publishing a registered share and its OpenList entry", "share.sync").add_argument("name")
     share_mode = add_action(sharing, "mode", "change the share's container access mode", "share.mode")
     share_mode.add_argument("name")
@@ -122,17 +128,24 @@ def parser():
     return main
 
 
+DISK_HEADER = f"{'SLOT':<14} {'DEVICE':<9} {'FILESYSTEM':<12} {'HOST':<8} STATUS"
+
+
 def disk_row(disk):
     device = "present" if disk["present"] else "absent"
-    host = disk["host_mode"] or "offline"
-    export = "read-only" if disk["exported"] else "offline"
-    state = disk["error"] or ("ejected" if disk["ejected"] else "")
-    return f"{disk['slot']:<14} {device:<9} {host:<8} {export:<10} {state}".rstrip()
+    host = disk["host_mode"] or "-"
+    state = "online" if disk["verified"] else "offline"
+    if disk["ejected"]:
+        state = "ejected"
+    elif disk["host_mounted"] and not disk["verified"]:
+        state = "unverified"
+    return f"{disk['slot']:<14} {device:<9} {disk['filesystem']:<12} {host:<8} {disk['error'] or state}"
 
 
 def share_row(share):
     state = "needs sync" if share["pending"] else "published" if share["published"] else "offline"
-    source = (share.get("local_path") or share["slot"]) + ":" + share["directory"]
+    directory = "" if share["directory"] == "." else share["directory"]
+    source = (share["local_path"] if share.get("local_path") else share["slot"] + ":") + "/" + directory
     return f"{share['name']:<14} {source:<20} {share['mount_path']:<16} {share['mode']:<4} {state}"
 
 
@@ -141,6 +154,8 @@ def print_data(action, data):
         if action == "doctor" and "node" in data:
             print("Service:", data["node"]["service"], "Timer:", data["node"]["timer"],
                   "Refresh:", data["node"].get("refresh", "unknown"))
+            if data["disks"]:
+                print(DISK_HEADER)
             for disk in data["disks"]:
                 print(disk_row(disk))
             for share in data["shares"]:
@@ -182,7 +197,7 @@ def print_data(action, data):
         if not data:
             print("No disks registered.")
             return
-        print(f"{'SLOT':<14} {'DEVICE':<9} {'HOST':<8} {'OPENLIST':<10} STATUS")
+        print(DISK_HEADER)
         for disk in data:
             print(disk_row(disk))
     elif action == "disk.scan":

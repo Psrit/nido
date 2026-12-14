@@ -28,7 +28,7 @@ sudo /usr/bin/python3 -m nido tui
 
 安全拔盘前先停止该盘的播放与宿主机写入。用 `sudo /usr/bin/python3 -m nido disk unmount SLOT` 弹出该盘，确认 `findmnt --mountpoint /mnt/nido-disks/SLOT` 无输出后再拔盘。把 `SLOT` 换成实际盘位名。重新插入已登记的磁盘后，可用 `disk list` 确认自动上线。首次登记和挂载见[部署手册](deployment.md#4-挂载和卸载本地硬盘)，JSON 接口及 TUI 键位见[进阶部署](deployment-advanced.md#nido-命令与终端界面)。
 
-用 TUI 的 `Tab` 打开「Shared directories」，按 `A` 从目录浏览器选取已挂载盘位或管理员已授权的本机目录。比如同一块盘的 `Movies` 可发布为只读 `/Media`，`Backups` 可发布为读写 `/Backup`。首次配置和目录授权命令见[管理磁盘上的 OpenList 共享](deployment-advanced.md#管理磁盘上的-openlist-共享)。
+「Disk slots」中的 `E` 只修改宿主机挂载权限。新登记的盘默认不共享。用 TUI 的 `Tab` 打开「Shared directories」，按 `A` 从目录浏览器选取已挂载盘位或管理员已授权的本机目录。在盘位上直接按空格可选择盘根，按 → 或 Enter 进入子目录。选择后填写共享名和 OpenList 路径。用共享页的 `E` 修改该入口的读写模式。比如同一块盘的 `Movies` 可发布为只读 `/Media`，`Backups` 可发布为读写 `/Backup`。首次配置和目录授权命令见[管理磁盘上的 OpenList 共享](deployment-advanced.md#管理磁盘上的-openlist-共享)。
 
 如果还共享了父目录，子目录的只读设置只约束自己的入口。具体示例见[同一文件通过不同入口访问](configuration.md#同一文件通过不同入口访问)。
 
@@ -39,6 +39,7 @@ sudo /usr/bin/python3 -m nido tui
 | 浏览器和播放器都无法连接 | 在同一台设备确认 Tailscale 已连接，再打开 HTTPS 首页。Windows 曾复现系统代理超时、直接访问成功。使用 Clash 时可临时关闭系统代理做对照。 |
 | Nova 正常保存共享但打不开远程目录 | 检查已保存快捷方式的协议。现场出现过旧快捷方式保存成 `WebDAV`。删除填错的快捷方式并用 `WEBDAVS` 重新添加，远程访问已恢复。 |
 | 只有一个共享打不开 | 检查该共享的只读账号与路径。硬盘账号和阿里云账号分别对应不同目录。 |
+| 上传返回 403 或 500 | 先核对账号的 WebDAV 管理和写入权限，再检查共享模式、宿主机模式和目录权限。OpenList v4.2.10 在账号允许上传但共享只读时可能返回 500。 |
 | 能列目录，点播放或拖动进度条卡住 | 用同一部片比较从头播放、拖动，以及退出后重进续播。记录播放器、共享、操作和报错，便于核对 WebDAV Range。 |
 
 原版 OpenList 对阿里云盘的重叠读取曾返回 `416`。部署了 fork 补丁的节点在上游并发上限为 1 时会按块释放名额，兼容性测试已确认 Infuse 恢复可用。版本和实测数据见[阿里云盘续播补丁](project-status.md#阿里云盘续播补丁)。

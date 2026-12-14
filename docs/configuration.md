@@ -6,7 +6,7 @@
 
 ## 先看现有节点
 
-新节点按[部署手册](deployment.md)完成初始化并启动服务。已有多盘节点升级 CLI 后，在原部署目录运行一次以下命令。
+新节点按[部署手册](deployment.md)完成初始化并启动服务。旧版自动发布整盘的节点先按[迁移说明](deployment-advanced.md#迁移旧的整盘出口)升级。已使用显式共享的节点更新 CLI 后，可以在原部署目录运行以下命令。
 
 ```sh
 sudo nido node init --no-start
@@ -14,7 +14,7 @@ sudo nido doctor
 sudo nido plan
 ```
 
-`node init --no-start` 会更新节点脚本和 systemd 单元。首次生成 TOML 时，它从当前磁盘和共享登记导入，保留已有文件。旧式单盘节点先按[迁移说明](deployment-advanced.md#nido-命令与终端界面)升级。不要在已经有配置的节点上用示例覆盖整个文件。
+`node init --no-start` 会更新节点脚本和 systemd 单元。首次生成 TOML 时，它从当前磁盘和共享登记导入，保留已有文件。不要在已经有配置的节点上用示例覆盖整个文件。
 
 `doctor` 检查启动服务、计时器、最近一次刷新结果、OpenList 和 Caddy 容器、挂载树、盘位和共享。对于 Nido 管理的共享，它还会核对容器内权限和 OpenList 存储条目。它不会用 WebDAV 用户登录，也不检查外网播放速度。
 
@@ -22,7 +22,7 @@ sudo nido plan
 
 ## 例子：让备份目录可写
 
-假设现有盘位叫 `media`，已经在只读模式验证过设备身份，确认允许开启写入，且盘上已有 `backup` 目录。原先在 OpenList 后台手工添加的 `/LocalDisk` 继续使用只读出口。无需在 TOML 中重复声明它。
+假设现有盘位叫 `media`，已经在只读模式验证过设备身份，确认允许开启写入，且盘上已有 `backup` 目录。保留只读整盘入口 `/LocalDisk`，同时单独开放可写的 `/Backups`。不需要整盘访问时，只声明备份共享即可。
 
 1. 按[管理令牌说明](deployment-advanced.md#为-nido-配置-openlist-管理令牌)给 Nido 配置本机 API 令牌。
 2. 用 `sudoedit /etc/nido/nido.toml` 修改对应盘位的 `mode` 并添加共享。保留真实 UUID、文件系统类型及其他登记。以下 UUID 仅作演示。
@@ -35,6 +35,12 @@ name = "media"
 uuid = "0123456789ABCDEF"
 filesystem = "ntfs"
 mode = "rw"
+
+[[shares]]
+name = "localdisk"
+source = "media:/"
+path = "/LocalDisk"
+mode = "ro"
 
 [[shares]]
 name = "backups"
@@ -58,7 +64,7 @@ sudo nido doctor
 sudo nido plan
 ```
 
-5. 在 OpenList 管理页为备份用户单独设置根目录和 WebDAV 写权限。宿主机、容器和账号都允许写入后才能上传。磁盘模式设为 `rw` 不会放开原有整盘只读出口。
+5. 在 OpenList 管理页为备份用户单独设置根目录和 WebDAV 写权限。宿主机、容器和账号都允许写入后才能上传。磁盘模式设为 `rw` 后，`localdisk` 共享仍按自己的 `ro` 模式发布。
 
 如果已经在 TUI 添加过相同共享，直接查看配置和计划即可。再次执行已完成的计划不会重复注册、重新挂载或重复创建条目。
 

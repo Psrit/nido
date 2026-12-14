@@ -6,7 +6,7 @@ import textwrap
 from pathlib import Path
 
 from deploy.disks import validate_mount_path, validate_name
-from nido.cli import disk_row, execute, share_row
+from nido.cli import DISK_HEADER, disk_row, execute, share_row
 
 REFRESH_INTERVAL_MS = 2000
 ESCAPE_DELAY_MS = 150
@@ -20,10 +20,12 @@ COMMON_KEYS = (
 )
 TAB_KEYS = {
     "disks": ("A  Register a disk", "M  Mount the selected disk", "U  Safely eject the disk",
-              "F  Forget the disk registration", "E  Change the host mount mode"),
+              "F  Forget the disk registration", "E  Change the host mount mode",
+              "Use Shared directories to publish a disk or folder."),
     "devices": ("A  Register the selected device as a disk slot",),
     "shares": ("A  Add a shared directory", "E  Change access mode", "S  Sync the share with OpenList",
                "F  Remove the share", "Folder browser",
+               "Space on a disk selects its root directory.",
                "↑/↓  Move   →/Enter  Open   Space  Select   ←/Bksp  Back", "Esc  Cancel folder selection"),
 }
 TAB_SHORTCUTS = {
@@ -118,7 +120,7 @@ class Dashboard:
         elif self.view == "shares":
             self.write(4, f"{'SHARE':<14} {'SOURCE DIRECTORY':<20} {'OPENLIST PATH':<16} {'MODE':<4} STATE", self.keys.A_DIM)
         else:
-            self.write(4, f"{'SLOT':<14} {'DEVICE':<9} {'HOST':<8} {'OPENLIST':<10} STATUS", self.keys.A_DIM)
+            self.write(4, DISK_HEADER, self.keys.A_DIM)
         visible = max(0, height - 10)
         start = max(0, self.selected - visible + 1)
         for index in range(start, min(len(self.rows), start + visible)):
@@ -318,14 +320,14 @@ class Dashboard:
         row = self.rows[self.selected]
         name = row["name"]
         if key == "e":
-            mode = self.choose_mode("Share access", row["mode"])
+            mode = self.choose_mode("Share access", row["mode"], writable=row["source_mode"] == "rw")
             if mode is not None and self.call("share.mode", name=name, mode=mode):
                 self.message = f"Share {name} set to {mode}."
         elif key == "s" and self.call("share.sync", name=name):
             self.message = f"Synchronized {name} with OpenList."
-        elif key == "f" and self.ask(f"Type {name} to remove this share") == name:
-            if self.call("share.remove", name=name):
-                self.message = f"Removed share {name}."
+        elif (key == "f" and self.ask(f"Type {name} to remove this share") == name
+              and self.call("share.remove", name=name)):
+            self.message = f"Removed share {name}."
         self.refresh()
 
     def initialize(self):
@@ -393,7 +395,7 @@ class Dashboard:
             if key == "f" and self.ask(f"Type {slot} to forget this registration") != slot:
                 return
             action, message = {
-                "m": ("disk.mount", f"{slot} is mounted and available to OpenList."),
+                "m": ("disk.mount", f"{slot} is mounted on the host."),
                 "u": ("disk.unmount", f"{slot} is unmounted and safe to remove."),
                 "f": ("disk.forget", f"Removed the registration for {slot}."),
             }[key]

@@ -4,7 +4,7 @@ import subprocess
 from dataclasses import replace
 
 from deploy import disks
-from nido.openlist import OpenList
+from nido.openlist import OpenList, legacy_root
 
 PROBE_ERRORS = (OSError, RuntimeError, ValueError, subprocess.SubprocessError)
 OPERATIONS = {
@@ -56,7 +56,7 @@ def disk_changes(node, wanted, registered, disk_states, problems):
             storage.append(step("disk.register", slot=slot, uuid=disk.uuid, filesystem=disk.filesystem, mode=disk.mode))
         elif previous.mode != disk.mode:
             storage.append(step("disk.mode", slot=slot, mode=disk.mode))
-        if not state["exported"] or state["error"]:
+        if not state["verified"] or state["error"]:
             storage.append(step("disk.mount", slot=slot))
 
     return storage
@@ -88,9 +88,13 @@ def inspect(node, desired):
     wanted_names = {s.name for s in desired.shares}
     existing = {s.name: s for s in shares}
     entries = None
-    if shares or desired.shares:
+    if shares or desired.shares or (node.etc / "openlist.token").exists():
         try:
             entries = node.openlist().storages()
+            for row in entries:
+                root = legacy_root(row)
+                if root and not row.get("disabled"):
+                    problems.append(f"Legacy storage {row.get('mount_path')} still uses {root}. Run nido share adopt.")
         except PROBE_ERRORS as exc:
             problems.append(str(exc))
     for share in shares:

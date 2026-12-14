@@ -64,14 +64,14 @@ class CommandTests(unittest.TestCase):
                   patch.object(disks.Disks, "refresh", autospec=True, side_effect=refresh),
                   patch.object(node, "disk_status", side_effect=[
                       {"host_mounted": True},
-                      {"exported": False, "error": "NTFS mounted media read-only"},
-                      {"exported": True},
+                      {"verified": False, "error": "NTFS mounted media read-only"},
+                      {"verified": True},
                   ]), self.assertRaisesRegex(CommandError, "NTFS.*media is back online in ro")):
                 node.disk_mode("media", "rw")
             self.assertEqual(attempted_modes, ["rw", "ro"])
             self.assertEqual(config.read_text(), original)
 
-    def test_persistent_configuration_adds_slots_to_running_tree(self):
+    def test_registration_does_not_create_disk_exports(self):
         with tempfile.TemporaryDirectory() as tmp:
             backend = disks.Disks(Path(tmp), 1001)
             old = disks.Disk("media", "ab12", "ntfs", "ro")
@@ -81,6 +81,6 @@ class CommandTests(unittest.TestCase):
                   patch.object(disks, "write_config") as save,
                   patch.object(backend, "remove_disk") as remove):
                 backend.sync_config([old, new])
-            self.assertEqual([call.args[0].name for call in create.call_args_list], ["backup", "backup"])
+            create.assert_not_called()
             save.assert_called_once_with(backend.config, [old, new])
             remove.assert_not_called()

@@ -6,13 +6,32 @@ from pathlib import Path
 from unittest.mock import Mock, call, patch
 
 from deploy import disks
-from nido.cli import parser
+from nido.cli import DISK_HEADER, parser, share_row
 from nido.node import CommandError, Node
 from nido.openlist import OpenList, OpenListError
 from nido.tui import Dashboard
 
 
 class ShareTests(unittest.TestCase):
+    def test_select_disk_root_and_edit_share_mode(self):
+        self.assertNotIn("OPENLIST", DISK_HEADER)
+        self.assertIn("FILESYSTEM", DISK_HEADER)
+        dashboard = Dashboard(Mock(), Mock(), Mock())
+        source = {"name": "media", "source": "disk", "path": "/mnt/nido-disks/media", "mode": "rw", "online": True}
+        dashboard.call = Mock(side_effect=[[source], {"published": True}, {"mode": "rw"}])
+        dashboard.modal_rows = Mock(side_effect=[(" ", 0), ("\n", 0)])
+        dashboard.ask = Mock(side_effect=["whole", "/LocalDisk"])
+        dashboard.add_share()
+        dashboard.call.assert_called_with("share.add", name="whole", slot="media", directory=".", source="disk",
+                                          mount_path="/LocalDisk", mode="ro", expected_path=source["path"])
+        dashboard.rows = [{"name": "whole", "slot": "media", "directory": ".", "mount_path": "/LocalDisk",
+                           "pending": False, "published": True, "mode": "ro", "source_mode": "rw"}]
+        self.assertIn("media:/ ", share_row(dashboard.rows[0]))
+        dashboard.choose_mode = Mock(return_value="rw")
+        dashboard.refresh = Mock()
+        dashboard.manage_share("e")
+        dashboard.call.assert_called_with("share.mode", name="whole", mode="rw")
+
     def test_rejects_escaping_directory_and_overlapping_openlist_paths(self):
         for path in ("/etc", "../other", "a/../b", "a//b", "a\\b"):
             with self.subTest(path=path), self.assertRaises(ValueError):

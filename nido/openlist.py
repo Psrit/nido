@@ -44,6 +44,19 @@ def marker(share):
     return "nido-managed-share:" + share.name
 
 
+def legacy_root(row):
+    if row.get("driver") != "Local":
+        return None
+    try:
+        addition = json.loads(row.get("addition", ""))
+    except (TypeError, ValueError):
+        return None
+    root = addition.get("root_folder_path") if isinstance(addition, dict) else None
+    if isinstance(root, str) and re.fullmatch(r"/run/nido-localdisk/[a-z][a-z0-9-]{0,31}/?", root):
+        return root.rstrip("/")
+    return None
+
+
 class OpenList:
     def __init__(self, socket_path, token_path):
         self.socket_path = socket_path
@@ -91,7 +104,7 @@ class OpenList:
         match = None
         for row in entries:
             path = row.get("mount_path", "")
-            if row.get("remark") == marker(share):
+            if str(row.get("remark")).partition("\n")[0] == marker(share):
                 try:
                     addition = json.loads(row.get("addition", ""))
                 except (TypeError, ValueError):
@@ -104,6 +117,45 @@ class OpenList:
             elif check_overlap and path and overlapping_paths(path, share.mount_path):
                 raise OpenListError(f"OpenList path {share.mount_path} overlaps an existing storage.")
         return match
+
+    def adoption(self, share):
+        """Prepare an in-place update only for the exact legacy Local root."""
+        rows = self.storages()
+        matches = [r for r in rows if r.get("mount_path") == share.mount_path]
+        if len(matches) != 1:
+            raise OpenListError("Expected exactly one existing storage at the selected path.")
+        row = matches[0]
+        if row.get("disabled") or type(row.get("id")) is not int or row["id"] <= 0:
+            raise OpenListError("Expected an enabled storage with a valid ID.")
+        remark = row.get("remark") or ""
+        if not isinstance(remark, str):
+            raise OpenListError("Invalid storage remark.")
+        if remark.startswith("nido-managed-share:"):
+            if self.owned(share, rows) is not row:
+                raise OpenListError("Storage belongs to another share.")
+            return row, None
+        if legacy_root(row) != "/run/nido-localdisk/" + share.slot:
+            raise OpenListError("Storage does not point to the selected legacy disk root.")
+        addition = json.loads(row["addition"])
+        addition["root_folder_path"] = share.container_path
+        updated = dict(row, addition=json.dumps(addition), remark=marker(share) + ("\n" + remark if remark else ""))
+        self.owned(share, [updated if item is row else item for item in rows])
+        return row, updated
+
+    def adopt(self, share, prepared):
+        original, updated = prepared
+        current, _ = self.adoption(share)
+        if any(current.get(key) != original.get(key) for key in set(current) | set(original)
+               if key != "mount_details"):
+            raise OpenListError("Storage changed during migration. Review it before retrying.")
+        if updated is None:
+            self.ensure(share, current)
+        else:
+            self.request("POST", "update", updated)
+        result = self.owned(share, self.storages())
+        if (not result or result["id"] != original["id"] or result.get("disabled")
+                or result.get("status") != "work"):
+            raise OpenListError("Migrated storage did not pass verification.")
 
     def ensure(self, share, existing):
         if existing is None:

@@ -1,10 +1,3 @@
-services:
-  openlist:
-    volumes:
-      - type: bind
-        source: ${NIDO_DISK_EXPORTS:?initialize the disk exports before starting}
-        target: /run/nido-localdisk
-        read_only: true
-        bind:
-          create_host_path: false
-          propagation: rslave
+# Older installed boot helpers reference this file even during compose stop.
+# Keep it loadable during upgrades without binding any disk into OpenList.
+services: {}

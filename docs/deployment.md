@@ -88,9 +88,16 @@ sudo /usr/bin/python3 -m nido disk mount media
 sudo /usr/bin/python3 -m nido disk list
 ```
 
-1. 在 `disk list` 确认盘位已挂载、只读出口已上线。
-2. 在 OpenList 的「存储」中添加 `Local`，挂载路径填 `/LocalDisk`，根目录填 `/run/nido-localdisk/media`。将缓存过期设为 `0`，关闭目录大小统计和索引。
-3. 按样本共享的方式创建一个根路径为 `/LocalDisk` 的 WebDAV 只读账号。用该账号重新列目录或在播放器添加共享，确认能看到硬盘上的文件。
+在 `disk list` 中确认 `media` 为 `online`，宿主机模式为 `ro`。此时盘只挂载到宿主机。若要提供 WebDAV，先[配置管理令牌](deployment-advanced.md#为-nido-配置-openlist-管理令牌)，再发布需要的目录。
+
+```sh
+sudo /usr/bin/python3 -m nido share add localdisk media . /LocalDisk
+sudo /usr/bin/python3 -m nido share list
+```
+
+上例的 `.` 表示整个盘根，默认只读。只想开放某个目录时，可改用 `share add movies media Movies /Movies`，要求盘上已有 `Movies`。若旧版已经配置 `/LocalDisk`，先按[迁移说明](deployment-advanced.md#迁移旧的整盘出口)接管。
+
+确认共享为 `published` 后，按样本共享的方式创建一个以对应入口为根路径的 WebDAV 只读账号，用该账号列目录或在播放器中访问。只想取消共享时，执行 `sudo /usr/bin/python3 -m nido share remove localdisk`，硬盘保持挂载。
 
 拔盘前先结束该盘上的播放和主机写入，再执行下面两条命令。第一条成功，并且第二条不显示挂载记录后，才拔下硬盘。`unmount` 会保留盘位登记。重新插回同一块盘后用 `disk list` 检查恢复情况，必要时运行 `disk mount media`。
 
