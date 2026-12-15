@@ -70,9 +70,11 @@ uv run --no-project --python 3.14 --with-requirements docs/requirements.txt pyth
 
 仓库根目录的 `.readthedocs.yaml` 指定构建环境、依赖和 HTML 命令。入口 `index.md` 位于仓库根目录，配置文件位于 `docs/conf.py`。构建时保留 `-c docs` 和源目录 `.`，输出到 `$READTHEDOCS_OUTPUT/html`。
 
-1. 在 Read the Docs 导入 GitHub 仓库，选择 `main` 作为稳定文档来源。若需要开发预览，可另行激活 `dev`。
+1. 在 Read the Docs 导入 GitHub 仓库并确认 GitHub App 或 webhook 已连接。`latest` 默认跟踪仓库默认分支 `main`。如需开发预览，在 Versions 中激活 `dev`，并检查自动化规则是否允许该分支触发构建。
 2. 在构建记录中核对提交号、Python 版本和依赖安装结果，确认首页、部署手册及交叉链接可访问。
 3. 如需按标签发布，激活包含此配置的版本标签。旧标签保留原始文件树，不会自动获得新版配置。
+
+GitHub Actions 的 `package-and-docs` 作业只检查构建。托管站点是否更新，以 Read the Docs 的 [Versions](https://docs.readthedocs.com/platform/stable/versions.html) 和 [Builds](https://docs.readthedocs.com/platform/stable/builds.html) 记录为准。
 
 ## 分支与依赖
 

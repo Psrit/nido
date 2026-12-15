@@ -1,5 +1,9 @@
 # Nido 项目状态
 
+## v0.2.2 文档与许可
+
+节点运行逻辑未变。Windows Edge 验证了页脚链接、Inter 正文、JetBrains Mono 代码和中文系统字体回退。字体随文档发布。源代码包与 wheel 均包含 Apache 2.0 许可全文和 SPDX 标识。Apple 设备尚未实机验证。
+
 ## v0.2.1 工程检查
 
 本次更新覆盖 CI、Read the Docs 配置和验收文档。节点运行逻辑沿用 v0.2.0。Windows 和 WSL 上的 Python 3.11、3.14 各通过 33 项单元测试。Compose 基础模板和四种叠加组合均已通过配置校验。文档用独立 Python 3.14 环境完成严格 HTML 构建。
