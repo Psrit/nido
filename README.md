@@ -15,3 +15,10 @@ Nido 是私人存储基础设施部署与生命周期管理项目。OpenList 提
 - [版本路线图](docs/roadmap.md) 与 [v1.0 验收清单](docs/acceptance.md) 查看已验证的能力和仍需完成的工作。
 
 本地 HTML 生成步骤见[构建文档](docs/development.md#构建文档)。
+
+## 许可证
+
+Copyright © 2026 [Choco](https://github.com/Psrit/nido)。除另有注明外，Nido 的原创代码、部署模板和文档采用 [Apache License 2.0](LICENSE)。
+
+- [OpenList 及其补丁分支](https://github.com/Psrit/OpenList/blob/2896c0eb8785fd9f0762db0b5f3538e819048fb3/LICENSE)采用 GNU AGPL v3。分发补丁镜像或提供修改版的网络服务时，请遵守该许可中有关对应源码的要求。
+- 文档内置的 [Inter](docs/_static/fonts/Inter-LICENSE.txt) 和 [JetBrains Mono](docs/_static/fonts/JetBrainsMono-LICENSE.txt) 字体采用 SIL Open Font License 1.1。再分发字体时请保留各自的版权和许可声明。
