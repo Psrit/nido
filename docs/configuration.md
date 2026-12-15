@@ -1,4 +1,4 @@
-# 用 nido.toml 管理磁盘和共享
+# 批量配置磁盘与共享
 
 在 Linux 节点上用 `nido node init` 安装运行环境。以后可以在 TUI 中逐项修改，也可以编辑 `/etc/nido/nido.toml` 后一次应用多项变更。两种操作共用磁盘和共享命令，服务在退出终端后继续运行。
 
@@ -30,7 +30,7 @@ sudo nido plan
 
 `nido plan` 和 `nido doctor` 只对目标配置中读写模式不同的重叠入口显示警告。JSON 输出中的 `warnings` 不影响健康状态，也不阻止应用配置。检查按盘位和相对目录或本机授权路径进行，不追踪不同挂载别名。
 
-1. 按[管理令牌说明](deployment-advanced.md#为-nido-配置-openlist-管理令牌)给 Nido 配置本机 API 令牌。
+1. 按[管理令牌说明](local-storage.md#为-nido-配置-openlist-管理令牌)给 Nido 配置本机 API 令牌。
 2. 用 `sudoedit /etc/nido/nido.toml` 修改对应盘位的 `mode` 并添加共享。保留真实 UUID、文件系统类型及其他登记。以下 UUID 仅作演示。
 
 ```toml

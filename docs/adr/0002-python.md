@@ -16,4 +16,4 @@
 
 ## 验证
 
-[开发指南](../development.md#持续集成)说明测试矩阵。配置解析和操作顺序分别见测试文件 `test_config.py`、`test_reconcile.py`。
+[开发指南](../contributing.md#持续集成)说明测试矩阵。配置解析和操作顺序分别见测试文件 `test_config.py`、`test_reconcile.py`。

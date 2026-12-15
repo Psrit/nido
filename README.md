@@ -4,17 +4,14 @@ Many places. One home.
 
 Nido 是私人存储基础设施部署与生命周期管理项目。OpenList 提供文件浏览、网盘聚合和 WebDAV，Tailscale 提供授权客户端到家庭主机的远程路径。
 
-部署手册适用于具备 Docker Compose 的 Linux 主机。已在 ARM64 平台验证，实测记录见[项目状态](docs/project-status.md)。完整导航见[项目文档](index.md)。
+## 项目文档
 
-- [部署手册](docs/deployment.md) 从空白 Linux 主机建立 WebDAV 节点，挂载和卸载本地盘与云盘。
-- [配置管理](docs/configuration.md) 维护 `nido.toml`，诊断节点并预览、应用变更。
-- [进阶部署](docs/deployment-advanced.md) 离线镜像、升级回退和节点管理。
-- [使用指南](docs/user-guide.md) 配置浏览器、Infuse 和 Nova，查询状态或安全弹出硬盘。
-- [开发指南](docs/development.md) 查看仓库结构、验证命令、OpenList 补丁和后续路线。
-- [系统架构与 ADR](docs/architecture.md) 了解文件服务、管理工具和共享权限的边界。
-- [版本路线图](docs/roadmap.md) 与 [v1.0 验收清单](docs/acceptance.md) 查看已验证的能力和仍需完成的工作。
+- [安装与快速上手](docs/deployment.md)　从一台 Linux 主机开始，验证第一次 WebDAV 访问。
+- [使用指南](docs/user-guide.md)　共享本地目录、接入云盘，用浏览器或播放器访问文件。
+- [进阶功能](docs/deployment-advanced.md)　批量配置共享、管理多盘和热插拔，离线部署或切换镜像。
+- [开发说明](docs/development.md)　查看项目状态和版本路线图，了解架构、开发流程与验收方法。
 
-本地 HTML 生成步骤见[构建文档](docs/development.md#构建文档)。
+[文档首页](index.md) · [在本地构建文档](docs/contributing.md#构建文档)
 
 ## 许可证
 

@@ -1,4 +1,4 @@
-# Phase 0 调查与实施计划
+# 早期设计与实施计划
 
 V0.1 的首个可运行目标是用 Docker Compose 启动一个独立的 OpenList 实例，以合成样本验证浏览、WebDAV 鉴权、Range 和状态持久化。首轮实机选择 ARM64 Linux 主机。调查证据和未验证项见[项目状态](project-status.md)，适用于 Linux 主机的操作步骤见[部署手册](deployment.md)。
 

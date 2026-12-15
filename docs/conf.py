@@ -13,7 +13,7 @@ root_doc = "index"
 
 extensions = ["myst_parser"]
 myst_heading_anchors = 4
-include_patterns = ["index.md", "AGENTS.md", "docs/**"]
+include_patterns = ["index.md", "docs/**"]
 exclude_patterns = ["docs/_build"]
 
 html_theme = "furo"

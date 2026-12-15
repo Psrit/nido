@@ -1,38 +1,24 @@
 # Nido 项目文档
 
-Nido 管理私人存储节点的部署和生命周期。OpenList 提供文件浏览、网盘聚合和 WebDAV。使用 Tailscale 私有入口时，授权客户端通过部署主机上的 Caddy 连接 OpenList。Nido 的 CLI 和 TUI 用于管理节点，退出后播放与文件服务继续运行。
+Nido 帮你把本地硬盘和云盘接入同一个私有 WebDAV 节点。你可以通过浏览器管理文件，也可以用 Infuse 或 Nova 直接播放视频。
+
+第一次使用？从[准备主机](docs/deployment.md#1-准备主机)开始。已有节点可以直接查看[播放器设置](docs/clients.md)或[故障排查](docs/troubleshooting.md)。
 
 ```{toctree}
 :hidden:
 
 docs/deployment
-docs/configuration
-docs/deployment-advanced
 docs/user-guide
-docs/architecture
+docs/deployment-advanced
 docs/development
-docs/roadmap
-docs/acceptance
-docs/project-status
-docs/phase-0
-AGENTS
 ```
 
-## 配置与运行
+## 文档导航
 
-- [部署手册](docs/deployment.md) 从空白 Linux 主机建立 WebDAV 节点，挂载和卸载本地盘与云盘。
-- [配置管理](docs/configuration.md) 用 TOML 规划磁盘和共享，检查并应用变更。
-- [进阶部署](docs/deployment-advanced.md) 离线安装、镜像升级回退、节点命令参考。
-- [使用指南](docs/user-guide.md) 接入播放器，管理磁盘，排查目录加载或播放问题。
-
-## 开发与验收
-
-- [系统架构](docs/architecture.md) 请求路径、状态归属和架构决策记录。
-- [版本路线图](docs/roadmap.md) 当前基线与后续里程碑。
-- [v1.0 验收清单](docs/acceptance.md) 每项要求的验证环境、证据和剩余工作。
-- [开发指南](docs/development.md) 本地环境、测试、分支和 OpenList fork 的维护方式。
-- [项目状态](docs/project-status.md) 部署主机上的实际部署与验证记录。
-- [Phase 0 调查与实施计划](docs/phase-0.md) 初始架构、网络方案和版本路线。
+- [安装与快速上手](docs/deployment.md)　从一台 Linux 主机开始，验证第一次 WebDAV 访问。
+- [使用指南](docs/user-guide.md)　共享本地目录、接入云盘，用浏览器或播放器访问文件。
+- [进阶功能](docs/deployment-advanced.md)　批量配置共享、管理多盘和热插拔，离线部署或切换镜像。
+- [开发说明](docs/development.md)　查看项目状态和版本路线图，了解架构、开发流程与验收方法。
 
 ## 许可证
 
