@@ -41,15 +41,36 @@ sudo unshare --mount --propagation private env PYTHONPATH=. python3 tests/disk_s
 | Compose 或服务启动 | 用实际文件组合执行 `docker compose config --quiet`，再以独立项目、命名卷和合成样本测试。改 systemd 单元时运行 `systemd-analyze verify`。 |
 | OpenList 或 WebDAV | 先跑对应 Go 包测试，再构建目标平台镜像。当前仓库提供的是 Linux ARM64 补丁构建脚本。验证首页、匿名与只读权限、Range 响应字节，以及涉及的实际播放器。 |
 
+## 持续集成
+
+GitHub Actions 在向 `dev`、`main` 推送、推送 `v*` 标签或提交拉取请求时执行 CI，也可手动触发。工作流使用只读仓库权限，无需节点令牌、网盘账号或私有网络。
+
+| 作业 | 检查范围 |
+| --- | --- |
+| tests | Windows 和 Linux 分别用 Python 3.11、3.14 运行单元测试，并通过 CLI 校验示例 TOML。 |
+| package-and-docs | Ruff 基础检查、Shell 语法、源码包与 wheel 构建、从仓库外运行安装后的 CLI、Sphinx 严格构建。 |
+| compose | 校验基础模板和含代理、共享的四种离线镜像与云盘出站组合。 |
+| secrets | Gitleaks 扫描检出的完整可达历史，扫描报告隐藏匹配值。 |
+
+在 Linux 仓库根目录运行 `bash tests/check-compose.sh` 可复查 Compose 配置。默认使用 `docker compose`，也可将 `COMPOSE_BIN` 设为独立 Compose 可执行文件路径。检查只解析配置，不启动容器。挂载、真实网络和播放器验证单独记录。
+
 ## 构建文档
 
-在仓库根目录运行，`uv` 会按文档依赖文件创建构建环境。Sphinx 将警告视为构建失败。
+文档构建使用 Python 3.14。在仓库根目录运行，Sphinx 将警告视为构建失败。
 
 ```sh
-uv run --no-project --with-requirements docs/requirements.txt sphinx-build -c docs -W -b html . docs/_build/html
+uv run --no-project --python 3.14 --with-requirements docs/requirements.txt python -m sphinx -W -E -c docs -b html . docs/_build/html
 ```
 
 构建成功后打开 `docs/_build/html/index.html`。新增页面时同步更新[文档首页](../index.md)的导航和 Sphinx 目录。
+
+### 在 Read the Docs 发布
+
+仓库根目录的 `.readthedocs.yaml` 指定构建环境、依赖和 HTML 命令。入口 `index.md` 位于仓库根目录，配置文件位于 `docs/conf.py`。构建时保留 `-c docs` 和源目录 `.`，输出到 `$READTHEDOCS_OUTPUT/html`。
+
+1. 在 Read the Docs 导入 GitHub 仓库，选择 `main` 作为稳定文档来源。若需要开发预览，可另行激活 `dev`。
+2. 在构建记录中核对提交号、Python 版本和依赖安装结果，确认首页、部署手册及交叉链接可访问。
+3. 如需按标签发布，激活包含此配置的版本标签。旧标签保留原始文件树，不会自动获得新版配置。
 
 ## 分支与依赖
 
