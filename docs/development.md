@@ -64,6 +64,8 @@ uv run --no-project --python 3.14 --with-requirements docs/requirements.txt pyth
 
 构建成功后打开 `docs/_build/html/index.html`。新增页面时同步更新[文档首页](../index.md)的导航和 Sphinx 目录。
 
+页脚中的 Choco 链接指向项目仓库。字体随 HTML 一起发布，无需访问外部字体服务。Apple 平台优先使用系统字体，其他平台的西文正文和标题使用 Inter，代码使用 JetBrains Mono。中文由系统字体补齐。更新字体时保留 `docs/_static/fonts/` 中对应的 SIL OFL 1.1 许可文件。
+
 ### 在 Read the Docs 发布
 
 仓库根目录的 `.readthedocs.yaml` 指定构建环境、依赖和 HTML 命令。入口 `index.md` 位于仓库根目录，配置文件位于 `docs/conf.py`。构建时保留 `-c docs` 和源目录 `.`，输出到 `$READTHEDOCS_OUTPUT/html`。

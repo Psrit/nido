@@ -1,0 +1,28 @@
+@font-face {
+    font-family: "Inter";
+    src: url("fonts/inter-latin-wght-normal.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "JetBrains Mono";
+    src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+    font-weight: 100 800;
+    font-style: normal;
+    font-display: swap;
+}
+
+/* Prefer native Apple faces. System fallbacks supply CJK glyphs. */
+body {
+    --font-stack: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
+    --font-stack--headings: var(--font-stack);
+    --font-stack--monospace: "SFMono-Regular", Menlo, "JetBrains Mono", monospace;
+}
+
+@supports (font: -apple-system-body) {
+    body {
+        --font-stack--monospace: ui-monospace, "SFMono-Regular", Menlo, monospace;
+    }
+}
