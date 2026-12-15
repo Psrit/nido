@@ -7,12 +7,50 @@ from unittest.mock import Mock, call, patch
 
 from deploy import disks
 from nido.cli import DISK_HEADER, parser, share_row
+from nido.config import overlap_warnings
 from nido.node import CommandError, Node
 from nido.openlist import OpenList, OpenListError
 from nido.tui import Dashboard
 
 
 class ShareTests(unittest.TestCase):
+    def test_overlap_requires_explicit_confirmation_for_add_and_edit(self):
+        screen = Mock()
+        screen.getmaxyx.return_value = (24, 80)
+        screen.get_wch.side_effect = ["\n", "\x1b", "Y", "n"]
+        dashboard = Dashboard(screen, Mock(), Mock())
+        dashboard.call = Mock()
+        dashboard.refresh = Mock()
+        dashboard.choose_mode = Mock(return_value="rw")
+        dashboard.rows = [
+            dict(name="whole", slot="disk", directory=".", mount_path="/LocalDisk", mode="ro", source_mode="rw"),
+            dict(name="backup", slot="disk", directory="Backups", mount_path="/Backups", mode="ro"),
+        ]
+        dashboard.manage_share("e")
+        dashboard.call.assert_not_called()
+        shown = " ".join(c.args[2] for c in screen.addnstr.call_args_list)
+        self.assertIn("/LocalDisk/Backups (rw)", shown)
+        self.assertIn("/Backups (ro)", shown)
+        dashboard.manage_share("e")
+        dashboard.call.assert_called_once_with("share.mode", name="whole", mode="rw")
+        dashboard.choose_directory = Mock(return_value=(
+            dict(name="disk", source="disk", path="/mnt/nido-disks/disk", mode="rw"), "Other"))
+        dashboard.ask = Mock(side_effect=["other", "/Other"])
+        dashboard.add_share()
+        self.assertEqual(dashboard.call.call_count, 1)
+
+    def test_overlap_uses_source_components_and_local_roots(self):
+        a = disks.Share("a", "media", "dir", "/A")
+        b = disks.Share("b", "media", "directory", "/B", "rw")
+        c = disks.Share("c", "second", ".", "/C", "rw")
+        self.assertFalse(overlap_warnings([a, b, c]))
+        parent = disks.Share("parent", "one", "dir", "/Parent", "rw", local_path="/srv/data")
+        child = disks.Share("child", "two", ".", "/Child", local_path="/srv/data/dir/sub")
+        self.assertIn("/Parent/sub (rw)", overlap_warnings([child, parent])[0])
+        same = disks.Share("same", "media", "dir", "/Same")
+        self.assertTrue(overlap_warnings([same, a], focus="a"))
+        self.assertFalse(overlap_warnings([same, a]))
+
     def test_select_disk_root_and_edit_share_mode(self):
         self.assertNotIn("OPENLIST", DISK_HEADER)
         self.assertIn("FILESYSTEM", DISK_HEADER)

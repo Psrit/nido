@@ -4,6 +4,7 @@ import subprocess
 from dataclasses import replace
 
 from deploy import disks
+from nido.config import overlap_warnings
 from nido.openlist import OpenList
 
 PROBE_ERRORS = (OSError, RuntimeError, ValueError, subprocess.SubprocessError)
@@ -154,4 +155,4 @@ def inspect(node, desired):
     changes = removals + restrict + storage + publish + forget
     return {"node": status, "disks": list(disk_states.values()), "shares": list(share_states.values()),
             "changes": changes, "problems": problems, "requires_prune": bool(removals or forget),
-            "healthy": not changes and not problems}
+            "warnings": overlap_warnings(desired.shares), "healthy": not changes and not problems}

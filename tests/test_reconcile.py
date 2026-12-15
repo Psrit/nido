@@ -70,8 +70,16 @@ class ReconcileTests(unittest.TestCase):
         self.api = Mock(spec=OpenList)
         self.api.owned = OpenList.owned
         self.api.storages.return_value = []
-        self.api.ensure.side_effect = lambda s, old: self.api.storages.configure_mock(return_value=[entry(s)])
-        self.api.remove.side_effect = lambda s: self.api.storages.configure_mock(return_value=[])
+        def remove(share):
+            rows = self.api.storages.return_value
+            rows[:] = [row for row in rows if row["remark"] != marker(share)]
+
+        def ensure(share, old):
+            remove(share)
+            self.api.storages.return_value.append(entry(share))
+
+        self.api.ensure.side_effect = ensure
+        self.api.remove.side_effect = remove
         node.openlist = lambda: self.api
         self.intent(TARGET)
 
@@ -223,6 +231,19 @@ class ReconcileTests(unittest.TestCase):
         self.published.clear()
         self.assertIn("disk.mount", commands(self.node.apply(yes=True)))
         self.assertTrue(self.node.doctor()["healthy"])
+
+    def test_mixed_access_warning_does_not_block_apply_or_change_health(self):
+        root = disks.Share("whole", "media", ".", "/LocalDisk")
+        self.intent(Config((DISK,), (root, SHARE)))
+        report = self.node.plan()
+        self.assertFalse(report["problems"])
+        self.assertIn("/LocalDisk/backup (ro)", report["warnings"][0])
+        self.assertIn("write access via /Backup", report["warnings"][0])
+        self.node.apply(yes=True)
+        self.assertTrue(self.node.doctor()["healthy"])
+        self.assertEqual(self.node.plan()["warnings"], report["warnings"])
+        self.intent(Config((DISK,), (replace(root, mode="rw"), SHARE)))
+        self.assertFalse(self.node.plan()["warnings"])
 
     def test_unshared_disk_and_root_share_use_independent_actions(self):
         self.intent(Config((DISK,), ()))

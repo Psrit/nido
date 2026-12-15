@@ -24,6 +24,12 @@ sudo nido plan
 
 假设现有盘位叫 `media`，已经在只读模式验证过设备身份，确认允许开启写入，且盘上已有 `backup` 目录。保留只读整盘入口 `/LocalDisk`，同时单独开放可写的 `/Backups`。不需要整盘访问时，只声明备份共享即可。
 
+**只读限制只对当前入口生效。** 例如，拥有 `/Backups` 写权限的账号可以修改文件，修改结果也会出现在只读的 `/LocalDisk/backup` 下。反过来，若整盘可写、子目录入口只读，拥有整盘写权限的账号仍可通过 `/LocalDisk/backup` 写入。
+
+在 TUI 的 **Shared directories** 中按 `A` 新增共享或按 `E` 更改权限，选定模式后，若源目录相同或存在父子关系，确认页会列出对应的两个访问路径和模式。按 `Y` 继续，按 `Esc` 取消。即使两边模式相同也会提示。
+
+`nido plan` 和 `nido doctor` 只对目标配置中读写模式不同的重叠入口显示警告。JSON 输出中的 `warnings` 不影响健康状态，也不阻止应用配置。检查按盘位和相对目录或本机授权路径进行，不追踪不同挂载别名。
+
 1. 按[管理令牌说明](deployment-advanced.md#为-nido-配置-openlist-管理令牌)给 Nido 配置本机 API 令牌。
 2. 用 `sudoedit /etc/nido/nido.toml` 修改对应盘位的 `mode` 并添加共享。保留真实 UUID、文件系统类型及其他登记。以下 UUID 仅作演示。
 

@@ -5,8 +5,9 @@ import sys
 import textwrap
 from pathlib import Path
 
-from deploy.disks import validate_mount_path, validate_name
+from deploy.disks import Share, validate_mount_path, validate_name
 from nido.cli import DISK_HEADER, disk_row, execute, share_row
+from nido.config import overlap_warnings
 
 REFRESH_INTERVAL_MS = 2000
 ESCAPE_DELAY_MS = 150
@@ -24,7 +25,8 @@ TAB_KEYS = {
               "Use Shared directories to publish a disk or folder."),
     "devices": ("A  Register the selected device as a disk slot",),
     "shares": ("A  Add a shared directory", "E  Change access mode", "S  Sync the share with OpenList",
-               "F  Remove the share", "Folder browser",
+               "F  Remove the share", "Overlapping folders: Y confirms, Esc cancels.",
+               "Folder browser",
                "Space on a disk selects its root directory.",
                "↑/↓  Move   →/Enter  Open   Space  Select   ←/Bksp  Back", "Esc  Cancel folder selection"),
 }
@@ -200,7 +202,12 @@ class Dashboard:
         if path is None:
             return
         mode = self.choose_mode("Share access", "ro", writable=entry["mode"] == "rw")
-        if mode is not None and self.call("share.add", name=name, slot=entry["name"], source=entry["source"],
+        if mode is None:
+            return
+        local = entry["path"] if entry["source"] == "local" else ""
+        if not self.confirm_overlap(Share(name, entry["name"], directory, path, mode, local_path=local)):
+            return
+        if self.call("share.add", name=name, slot=entry["name"], source=entry["source"],
                                           expected_path=entry["path"],
                                           directory=directory, mount_path=path, mode=mode):
             self.message = f"Published {path} in OpenList."
@@ -314,12 +321,49 @@ class Dashboard:
             return modes[selected]
         return None
 
+    @staticmethod
+    def row_share(row, mode=None):
+        return Share(row["name"], row["slot"], row["directory"], row["mount_path"],
+                     mode or row["mode"], local_path=row.get("local_path", ""))
+
+    def confirm_overlap(self, proposed):
+        others = [self.row_share(row) for row in self.rows if row["name"] != proposed.name]
+        warnings = overlap_warnings([proposed, *others], focus=proposed.name)
+        if not warnings:
+            return True
+        offset = 0
+        self.screen.timeout(-1)
+        try:
+            while True:
+                height, width = self.screen.getmaxyx()
+                lines = [line for warning in warnings
+                         for line in [*textwrap.wrap(warning, max(1, width - 3)), ""]]
+                visible = max(1, height - 5)
+                offset = min(offset, max(0, len(lines) - visible))
+                self.screen.erase()
+                self.write(0, " Warning: overlapping shares", self.keys.A_BOLD)
+                self.write(1, f" {proposed.mount_path} -> {proposed.mode}", self.keys.A_BOLD)
+                for index, line in enumerate(lines[offset:offset + visible]):
+                    self.write(3 + index, " " + line)
+                self.write(height - 2, " Y Confirm   Esc Cancel   ↑/↓ Scroll", self.keys.A_REVERSE)
+                self.screen.refresh()
+                key = self.screen.get_wch()
+                if key in ("y", "Y", "n", "N", "\x1b"):
+                    return key in ("y", "Y")
+                if key == self.keys.KEY_DOWN:
+                    offset += 1
+                elif key == self.keys.KEY_UP:
+                    offset = max(0, offset - 1)
+        finally:
+            self.screen.timeout(REFRESH_INTERVAL_MS)
+
     def manage_share(self, key):
         row = self.rows[self.selected]
         name = row["name"]
         if key == "e":
             mode = self.choose_mode("Share access", row["mode"], writable=row["source_mode"] == "rw")
-            if mode is not None and self.call("share.mode", name=name, mode=mode):
+            if (mode is not None and mode != row["mode"] and self.confirm_overlap(self.row_share(row, mode))
+                    and self.call("share.mode", name=name, mode=mode)):
                 self.message = f"Share {name} set to {mode}."
         elif key == "s" and self.call("share.sync", name=name):
             self.message = f"Synchronized {name} with OpenList."

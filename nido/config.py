@@ -3,8 +3,37 @@
 import json
 import tomllib
 from dataclasses import dataclass, replace
+from itertools import combinations
+from pathlib import PurePosixPath
 
 from deploy import disks as storage
+
+
+def overlap_warnings(shares, *, focus=None):
+    """Compare source paths, independent of the virtual OpenList paths."""
+    warnings = []
+    for a, b in combinations(shares, 2):
+        if focus is not None and focus not in (a.name, b.name):
+            continue
+        if bool(a.local_path) != bool(b.local_path) or (not a.local_path and a.slot != b.slot):
+            continue
+        left = PurePosixPath(a.local_path, a.directory)
+        right = PurePosixPath(b.local_path, b.directory)
+        if left.is_relative_to(right):
+            a, b, left, right = b, a, right, left
+        elif not right.is_relative_to(left):
+            continue
+        alias = str(PurePosixPath(a.mount_path) / right.relative_to(left))
+        message = f"{alias} ({a.mode}) and {b.mount_path} ({b.mode}) point to the same folder."
+        if a.mode != b.mode:
+            writable = alias if a.mode == "rw" else b.mount_path
+            message += f" Users with write access via {writable} can change files visible through both paths."
+        elif focus is None:
+            continue
+        elif a.mode == "rw":
+            message += " Writes through either path affect both views."
+        warnings.append(message)
+    return warnings
 
 
 @dataclass(frozen=True)

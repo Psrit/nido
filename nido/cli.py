@@ -157,6 +157,8 @@ def print_data(action, data):
                     print("  OpenList:", share["openlist"])
                 if share["error"]:
                     print(" ", share["error"])
+        for warning in data.get("warnings", []):
+            print("Warning:", warning)
         for problem in data.get("problems", []):
             print("Blocked:", problem)
         for step in data["changes"]:
