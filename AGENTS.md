@@ -2,7 +2,7 @@
 
 Nido 管理私人存储基础设施的配置、部署和生命周期。OpenList 提供文件访问与 WebDAV，既有 Tailscale 提供远程连接。让数据直接从服务流向客户端，管理工具退出后服务应独立运行。
 
-从 [项目状态](docs/project-status.md) 选择当前阶段的任务。[Phase 0 计划](docs/phase-0.md) 记录设计与验收顺序，[部署手册](docs/deployment.md) 提供已建立的开发入口。改动功能后同步相关文档，按实际环境记录已验证、部分验证和待验证项。
+从[版本路线图](docs/roadmap.md)和[验收清单](docs/acceptance.md)选择任务。查阅[系统架构与决策记录](docs/architecture.md)和[部署手册](docs/deployment.md)。改动功能后同步相关文档，在[项目状态](docs/project-status.md)记录脱敏的验证环境、实测结果与缺口。
 
 - 首次正式发布前只维护当前接口、配置格式和部署约定。替换设计时同步清理旧命令、兼容分支、模板、测试和使用说明。已有实验节点的转换单独处理。首次正式发布时再制定兼容策略。
 - V0.1 在 ARM64 Linux 主机上验证 Compose 和 OpenList。使用独立 Compose 项目、命名卷与合成文件，先运行 `docker compose config --quiet`。管理层在已验证的运维流程上逐步实现，Python 依赖可通过 `uv` 或 `uv pip` 管理。

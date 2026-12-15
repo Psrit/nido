@@ -9,7 +9,10 @@ docs/deployment
 docs/configuration
 docs/deployment-advanced
 docs/user-guide
+docs/architecture
 docs/development
+docs/roadmap
+docs/acceptance
 docs/project-status
 docs/phase-0
 AGENTS
@@ -24,6 +27,9 @@ AGENTS
 
 ## 开发与验收
 
+- [系统架构](docs/architecture.md) 请求路径、状态归属和架构决策记录。
+- [版本路线图](docs/roadmap.md) 当前基线与后续里程碑。
+- [v1.0 验收清单](docs/acceptance.md) 每项要求的验证环境、证据和剩余工作。
 - [开发指南](docs/development.md) 本地环境、测试、分支和 OpenList fork 的维护方式。
 - [项目状态](docs/project-status.md) 部署主机上的实际部署与验证记录。
 - [Phase 0 调查与实施计划](docs/phase-0.md) 初始架构、网络方案和版本路线。

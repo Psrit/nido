@@ -11,5 +11,7 @@ Nido 是私人存储基础设施部署与生命周期管理项目。OpenList 提
 - [进阶部署](docs/deployment-advanced.md) 离线镜像、升级回退和节点管理。
 - [使用指南](docs/user-guide.md) 配置浏览器、Infuse 和 Nova，查询状态或安全弹出硬盘。
 - [开发指南](docs/development.md) 查看仓库结构、验证命令、OpenList 补丁和后续路线。
+- [系统架构与 ADR](docs/architecture.md) 了解文件服务、管理工具和共享权限的边界。
+- [版本路线图](docs/roadmap.md) 与 [v1.0 验收清单](docs/acceptance.md) 查看已验证的能力和仍需完成的工作。
 
 本地 HTML 生成步骤见[构建文档](docs/development.md#构建文档)。
